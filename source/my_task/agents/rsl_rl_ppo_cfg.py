@@ -7,6 +7,7 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlMLPModelCfg, RslRlPpoAlgorithmCfg
 
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_MINI_BATCHES, DEFAULT_ROLLOUT_STEPS
 from source.train_workflow.task_ids import G1_TRAIN_EXPERIMENT_NAME
 
 
@@ -37,7 +38,7 @@ class G1VmdReplayPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 class G1VmdTrainPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     """Shared PPO config for G1 VMD train (C1/C2)."""
 
-    num_steps_per_env = 60
+    num_steps_per_env = DEFAULT_ROLLOUT_STEPS
     max_iterations = 3000
     save_interval = 200
     experiment_name = "g1_dance_track"
@@ -55,7 +56,7 @@ class G1VmdTrainPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         clip_param=0.25, #原0.2
         entropy_coef=0.005,
         num_learning_epochs=5,
-        num_mini_batches=4,
+        num_mini_batches=DEFAULT_MINI_BATCHES,
         learning_rate=1.0e-3, #原1.0e-3
         schedule="adaptive", #原adaptive
         gamma=0.99, #原0.99
@@ -67,7 +68,7 @@ class G1VmdTrainPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 
 @configclass
 class G1VmdTrainC1PPORunnerCfg(G1VmdTrainPPORunnerCfg):
-    """PPO config for ``Isaac-G1-Vmd-Train-C1-v0``."""
+    """C1 PPO settings inherited by the dance tracking runner."""
 
     def __post_init__(self) -> None:
         self.experiment_name = "g1_dance_track_c1_residual"
@@ -77,7 +78,7 @@ class G1VmdTrainC1PPORunnerCfg(G1VmdTrainPPORunnerCfg):
 
 @configclass
 class G1VmdTrainC2PPORunnerCfg(G1VmdTrainC1PPORunnerCfg):
-    """PPO config for ``Isaac-G1-Vmd-Train-C2-v0``."""
+    """PPO settings for the historical C2 full-window experiments."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -89,7 +90,6 @@ class G1VmdJumpPPORunnerCfg(G1VmdTrainC1PPORunnerCfg):
     def __post_init__(self):
         super().__post_init__()
         self.experiment_name = "g1_jump_specialist"
-        self.num_steps_per_env = 30
         self.save_interval = 20
         self.algorithm.learning_rate = 1.e-4
 
@@ -123,8 +123,6 @@ class G1VmdAutoJumpPPORunnerCfg(G1VmdTrainC1PPORunnerCfg):
     def __post_init__(self):
         super().__post_init__()
         self.experiment_name = "g1_auto_jump"
-        # 48 * 10000 retains the old 60 * 8000 environment-step budget.
-        self.num_steps_per_env = 48
         self.max_iterations = 10000
         self.save_interval = 250
         self.actor.distribution_cfg.init_std = .6

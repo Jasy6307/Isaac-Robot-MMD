@@ -126,6 +126,11 @@ class BangsShadow:
         self.cache.Populate(UsdSkel.Root.Get(stage,character_root),Usd.PrimDefaultPredicate)
         self.query=self.cache.GetSkelQuery(UsdSkel.Skeleton.Get(stage,character_root+'/Skeleton'))
         self.skin=self.cache.GetSkinningQuery(self.mesh.GetPrim())
+        self.blend_shapes = None
+        if self.skin.HasBlendShapes():
+            self.blend_shapes = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(self.mesh))
+            self.blend_indices = self.blend_shapes.ComputeBlendShapePointIndices()
+            self.blend_offsets = self.blend_shapes.ComputeSubShapePointOffsets()
         self.mask=UsdGeom.PrimvarsAPI(self.mesh).CreatePrimvar('bang_shadow',Sdf.ValueTypeNames.FloatArray,'vertex')
         receivers=stage.GetPrimAtPath(character_root).GetAttribute('appearance:shadowReceivers').Get() or []
         self.receiver_masks=[UsdGeom.PrimvarsAPI(UsdGeom.Mesh.Get(stage,p)).CreatePrimvar('bang_shadow',Sdf.ValueTypeNames.FloatArray,'vertex') for p in receivers]
@@ -140,8 +145,16 @@ class BangsShadow:
         if tick==self.last_frame:return
         self.last_frame=tick
         points=Vt.Vec3fArray(self.rest)
-        transforms=self.query.ComputeSkinningTransforms(Usd.TimeCode.Default() if time_code is None else time_code)
-        if not self.skin.ComputeSkinnedPoints(transforms,points,Usd.TimeCode.Default() if time_code is None else time_code):
+        time = Usd.TimeCode.Default() if time_code is None else time_code
+        if self.blend_shapes:
+            weights = self.query.GetAnimQuery().ComputeBlendShapeWeights(time)
+            weights = self.skin.GetBlendShapeMapper().Remap(weights)
+            weights, shapes, subshapes = self.blend_shapes.ComputeSubShapeWeights(weights)
+            if not self.blend_shapes.ComputeDeformedPoints(weights, shapes, subshapes,
+                                                           self.blend_indices, self.blend_offsets, points):
+                raise RuntimeError('Bangs shadow blend shape deformation failed')
+        transforms=self.query.ComputeSkinningTransforms(time)
+        if not self.skin.ComputeSkinnedPoints(transforms,points,time):
             raise RuntimeError('Bangs shadow skinning failed')
         xyz=np.asarray(points,dtype=np.float64)
         mask=cast_shadow(xyz[self.face_vertices],xyz[self.bangs],self.direction)

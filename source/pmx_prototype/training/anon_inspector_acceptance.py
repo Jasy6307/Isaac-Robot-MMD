@@ -69,9 +69,9 @@ def demo_requests(config):
 
 def _playback_requests(config, *, demo):
     # Load the evaluator on first use so it does not add to viewer startup time.
-    from diagnostics.evaluate_parallel_walk_run import PARALLEL_ENVS, plan
-    from evaluate_unified_walk_run import full_suite_settings, suite
-    from locomotion_acceptance import CURRENT_PROTOCOL, STATIONARY_SEGMENTS
+    from source.pmx_prototype.diagnostics.evaluate_parallel_walk_run import PARALLEL_ENVS, plan
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import full_suite_settings, suite
+    from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL, STATIONARY_SEGMENTS
 
     dt = config.get('decimation', 4) / config.get('physics_hz', 120)
     settings = full_suite_settings(config, CURRENT_PROTOCOL)
@@ -94,7 +94,7 @@ def _playback_requests(config, *, demo):
 
 
 def _push_reaction_frames(config, dt, case_count, *, rng=None):
-    from anon_inspector_controls import InspectorCommands
+    from source.pmx_prototype.training.anon_inspector_controls import InspectorCommands
 
     # A local RNG keeps this interaction independent of policy/training randomness.
     rng = random.Random() if rng is None else rng

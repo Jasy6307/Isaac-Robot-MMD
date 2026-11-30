@@ -7,12 +7,13 @@ import os
 import tempfile
 import subprocess
 import sys
-import shutil
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
+
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg as _find_ffmpeg
 
 
 def save_validation_scene(path, *, env_cfg, reference, task, report, audio=None, reference_video=None):
@@ -69,17 +70,8 @@ class ValidationPoseCapture:
         return str(target.resolve())
 
 
-def find_ffmpeg():
-    found=shutil.which("ffmpeg")
-    if found:return found
-    try:return __import__("imageio_ffmpeg").get_ffmpeg_exe()
-    except (ImportError,RuntimeError,FileNotFoundError):pass
-    # A binary supplied by another local Python installation is usable too.
-    appdata=os.environ.get("APPDATA")
-    if appdata:
-        candidates=sorted((Path(appdata)/"Python").glob("Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe"))
-        if candidates:return str(candidates[-1])
-    return None
+def find_ffmpeg(explicit=None):
+    return _find_ffmpeg(explicit, required=False)
 
 
 def load_recordings(paths,*,checkpoint_comparison=False):

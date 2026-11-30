@@ -9,10 +9,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from source.pmx_prototype.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES,resolve_appearance_args
+from source.pmx_prototype.runtime.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES,resolve_appearance_args
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--usd', type=Path, default=ROOT/'output/pmx_prototype/ji_le_jing_tu.usdc')
-parser.add_argument('--pmx', type=Path, default=ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+parser.add_argument('--pmx', type=Path, default=ROOT/'media/anon/Anon Chihaya.pmx')
 parser.add_argument('--output', type=Path, default=ROOT/'output/pmx_prototype/realtime')
 parser.add_argument('--steps', type=int, default=0, help='Rendered simulation frames; 0 loops until closed')
 parser.add_argument('--render-fps', type=int, default=60, help='Render rate: a positive multiple of the 30Hz physics batch rate')
@@ -53,8 +53,8 @@ import omni.ui as ui
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdSkel, Vt
 from isaacsim.core.utils.viewports import set_camera_view
 from omni.kit.viewport.utility import get_active_viewport, capture_viewport_to_file
-from realtime_xpbd import RealtimeXPBD, InterpolatedXPBD
-from secondary_motion import penetration
+from source.pmx_prototype.runtime.realtime_xpbd import RealtimeXPBD, InterpolatedXPBD
+from source.pmx_prototype.runtime.secondary_motion import penetration
 
 
 def distribution(values):
@@ -94,7 +94,7 @@ try:
     floor.CreateSubdivisionSchemeAttr('none')
     floor.CreateDisplayColorAttr([(.18, .21, .26)])
     solver.advance(0)
-    from character_appearance import DefaultCharacterLook, apply_bright_character_look
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook, apply_bright_character_look
     bangs_shadow = None
     if args.look == DEFAULT_LOOK:
         # Bind the skinning query after publishing the first local pose.
@@ -133,7 +133,7 @@ try:
         app.update()
     stream = InterpolatedXPBD(solver)
     try:
-        from live_music import LiveMusic
+        from source.pmx_prototype.runtime.live_music import LiveMusic
         music = LiveMusic(args.music, volume=.2)
     except Exception as error:
         music_error = str(error)

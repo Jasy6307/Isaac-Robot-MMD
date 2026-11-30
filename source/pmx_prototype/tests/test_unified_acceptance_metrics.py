@@ -206,10 +206,12 @@ class AcceptanceMetricTests(unittest.TestCase):
             self.assertEqual(json.loads(history_path.read_text(encoding='utf-8')), old_history)
             self.assertEqual(validation.validation_seconds, 21.)
             plan_settings = json.loads(plan_path.read_text(encoding='utf-8'))
-            self.assertEqual(plan_settings['interval_iterations'], 1000)
+            self.assertEqual(plan_settings['interval_iterations'], 500)
             self.assertEqual(plan_settings['unified_eval_parallel_envs'], 4)
             self.assertEqual(plan_settings['full_stop_timing'], 'original')
-            self.assertEqual([n for n in range(501, 2301) if validation.due(n, 2300)], [1000, 2000, 2300])
+            self.assertEqual([n for n in range(501, 2301) if validation.due(n, 2300)], [1000, 1500, 2000])
+            self.assertEqual([n for n in range(2335, 3151) if validation.due(n, 3150)], [2500, 3000])
+            self.assertEqual([n for n in range(3669, 4401) if validation.due(n, 4400)], [4000])
 
     def test_scratch_v3_does_not_require_low_speed_by_default(self):
         self.check_scratch_v3_scope(integrated_low_speed=False)
@@ -254,7 +256,7 @@ class AcceptanceMetricTests(unittest.TestCase):
                                          target='latest_unified',protocol=CURRENT_PROTOCOL,integrated_low_speed=integrated_low_speed,
                                          speed_dependent_yaw=True,idle_head=True,backward_walk=True,
                                          record_full_video=video_interval is not None,video_interval=video_interval)
-            due = list(range(interval, 2300, interval)) + [2300]
+            due = list(range(interval, 2301, interval))
             self.assertEqual([n for n in range(2301) if validation.due(n,2300)], due)
             settings=json.loads((validation.output/'acceptance_plan.json').read_text())
             self.assertEqual(settings['unified_eval_parallel_envs'],1 if integrated_low_speed else 4)

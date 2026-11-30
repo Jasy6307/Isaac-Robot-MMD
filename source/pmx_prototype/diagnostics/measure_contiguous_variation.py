@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from scipy.signal import find_peaks
-from full_motion_reference import FullMotionReference
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--rollout',type=Path,required=True)

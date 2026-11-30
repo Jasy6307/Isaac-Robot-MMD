@@ -16,7 +16,7 @@ p.add_argument('--device',choices=['cpu','cuda:0'],default='cpu');args=p.parse_a
 from isaaclab.app import AppLauncher
 app=AppLauncher(dict(headless=True,device=args.device,disable_viewport_updates=True,limit_cpu_threads=2)).app
 import torch
-from anon_environment import create_environment
+from source.pmx_prototype.training.anon_environment import create_environment
 from rsl_rl.runners import OnPolicyRunner
 try:
     torch.set_num_threads(1)

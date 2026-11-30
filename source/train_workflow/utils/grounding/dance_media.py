@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from source.train_workflow.g1_vmd_pipeline import find_ffmpeg
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 from .motion import sha256
 
 PMX_SOURCE = Path('source/pmx_prototype')

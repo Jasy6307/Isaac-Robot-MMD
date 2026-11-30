@@ -9,7 +9,9 @@ import h5py
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 import torch
-from source.train_workflow.utils.motion.self_collision import G1CollisionModel, playback_baseline
+from source.train_workflow.utils.motion.self_collision import G1CollisionModel
+from source.train_workflow.utils.format.hdf5 import read_root_deltas
+from source.train_workflow.utils.playback.baseline import playback_baseline
 from scipy.spatial.transform import Rotation
 
 def metrics(model, q, legs):
@@ -47,7 +49,7 @@ def smooth_h5_leg_window_main(argv=None):
     lo, hi = args.start, args.end
     if not 0 <= lo < hi <= len(delta) or hi - lo < 20 or args.iterations < 1:
         parser.error('Require at least 20 valid window frames and positive iterations')
-    baseline = playback_baseline(names, ROOT / 'source/my_task/g1_replay_env_cfg.py')
+    baseline = playback_baseline(names)
     model = G1CollisionModel(ROOT / 'assets/g1_29dof_o6_hand_V3.usd', names, 'cpu')
     legs = [i for i, n in enumerate(names) if any(part in n for part in ('hip_', 'knee_', 'ankle_'))]
     current = model._tensor(delta[lo:hi] + baseline)
@@ -171,7 +173,7 @@ def repair_h5_leg_spikes_main(argv=None):
         parser.error('H5 joint order, FPS and trajectory dimensions must match')
     if not all(np.isfinite(q).all() for q in (delta,raw,stable)):
         parser.error('All trajectories must be finite')
-    baseline = playback_baseline(names,ROOT/'source/my_task/g1_replay_env_cfg.py')
+    baseline = playback_baseline(names)
     model = G1CollisionModel(ROOT/'assets/g1_29dof_o6_hand_V3.usd',names,'cpu')
     legs = [i for i,n in enumerate(names) if any(part in n for part in ('hip_','knee_','ankle_'))]
     with torch.no_grad():
@@ -207,8 +209,7 @@ def repair_h5_leg_spikes_main(argv=None):
     blended = delta.copy()
     blended[:,legs] += alpha[:,None]*(stable[:,legs]-delta[:,legs])
     with h5py.File(args.input) as f:
-        root_quat = f['root_quat_delta_wxyz'][:]
-        root_pos = f['root_pos_delta'][:]
+        root_pos, root_quat = read_root_deltas(f)
     root_rotation = model._tensor((Rotation.from_quat(root_quat[:,[1,2,3,0]])*Rotation.from_euler('z',90,degrees=True)).as_matrix())
     root_position = model._tensor(root_pos)
     local_reports = []

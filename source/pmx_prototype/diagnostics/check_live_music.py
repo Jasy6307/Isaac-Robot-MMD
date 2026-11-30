@@ -9,7 +9,7 @@ if str(_source_dir) not in _sys.path:
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 from pathlib import Path
-from live_music import LiveMusic
+from source.pmx_prototype.runtime.live_music import LiveMusic
 
 root = PROJECT_ROOT
 music = LiveMusic(root/'media/dance/ji_le_jing_tu/ji_le_jing_tu.wav', volume=0)

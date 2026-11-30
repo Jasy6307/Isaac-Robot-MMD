@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from dance_pose_interpolation import PoseInterpolator
+from source.pmx_prototype.runtime.dance_pose_interpolation import PoseInterpolator
 
 
 class InterpolatedDisplay:

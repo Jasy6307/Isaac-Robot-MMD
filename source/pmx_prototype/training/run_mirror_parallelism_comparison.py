@@ -3,8 +3,13 @@
 from pathlib import Path
 import json
 import os
+import sys
 
-import run_balanced_scratch as training
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import source_layout
+
+import source.pmx_prototype.training.run_balanced_scratch as training
 
 BASE = training.ROOT / 'output/anon_locomotion/scratch_mirror_augmentation_v1'
 NAME = 'scratch_mirror_augmentation_v1_12288'
@@ -90,6 +95,7 @@ def main():
     training.RUN = RUN
     training.RECIPE = Path(prepared['recipe'])
     training.NUM_ENVS = NUM_ENVS
+    training.ROLLOUT_STEPS = training.read(BASE / 'experiment_plan.json')['steps_per_env_per_iteration']
     training.MAXIMUM = prepared['maximum_iterations']
     training.BEFORE = result['cumulative_training_seconds']
     training.main()

@@ -24,8 +24,8 @@ args=parser.parse_args()
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
-import source.my_task  # register tasks/configs before loading trusted bundle
+import source.my_task
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 from source.my_task.motion_reference.motion_buffer import register_packaged_reference
@@ -43,7 +43,7 @@ def main():
     agent.device=args.device
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,bundle["reference"])
     args.output.mkdir(parents=True,exist_ok=True)
-    env=gym.make(bundle["task"],cfg=cfg)
+    env = ManagerBasedRLEnv(cfg=cfg)
     wrapped=RslRlVecEnvWrapper(env,clip_actions=agent.clip_actions)
     controller=AutoJumpController(wrapped.unwrapped,cfg.auto_jump_report,args.output)
     controller.configure(1.)

@@ -17,7 +17,7 @@ p.add_argument('--inter-character-collisions',action='store_true')
 p.add_argument('--manual-control',action='store_true')
 p.add_argument('--controlled-actor',type=int,default=0)
 a=p.parse_args()
-from anon_startup_progress import StartupJournal
+from source.pmx_prototype.runtime.anon_startup_progress import StartupJournal
 journal=StartupJournal(a.output,'policy');journal.mark('engine')
 from isaaclab.app import AppLauncher
 app=AppLauncher(dict(headless=True,device=a.body_device,disable_viewport_updates=True,
@@ -28,11 +28,11 @@ try:
     import torch
     torch.set_num_threads(1)
     from pxr import UsdPhysics
-    from anon_lab_direct_env import AnonDirectEnv,AnonLabRunnerEnv
-    from anon_policy_transport import connect_worker
-    from anon_config_compat import clean_legacy_config
-    from locomotion_acceptance import inspector_planar_speed_limit
-    from command_plan import yaw_speed_limit
+    from source.pmx_prototype.training.anon_lab_direct_env import AnonDirectEnv,AnonLabRunnerEnv
+    from source.pmx_prototype.training.anon_policy_transport import connect_worker
+    from source.pmx_prototype.training.anon_config_compat import clean_legacy_config
+    from source.pmx_prototype.training.locomotion_acceptance import inspector_planar_speed_limit
+    from source.pmx_prototype.training.command_plan import yaw_speed_limit
     from rsl_rl.runners import OnPolicyRunner
 
     class CrowdDirectEnv(AnonDirectEnv):
@@ -82,7 +82,7 @@ try:
     journal.mark('network')
     agent=json.loads((a.checkpoint.parent/'agent_config.json').read_text(encoding='utf-8'))
     runner=OnPolicyRunner(env,agent,log_dir=None,device=a.body_device)
-    if config.get('guarded_recovery_actor',False):
+    if config.get('guarded_recovery_actor') or config.get('unified_right_turn_actor'):
         runner.load(str(a.checkpoint),load_cfg={'actor':True},map_location=a.body_device)
     else:
         runner.load(str(a.checkpoint),map_location=a.body_device)
@@ -90,13 +90,14 @@ try:
     journal.mark('reset');env.reset(env.ids);env.refresh()
     connection=connect_worker(a.address,a.authkey)
     import omni.usd
+    from source.pmx_prototype.training.anon_character_push import apply_drag_during_step, apply_requested_push
     stage_id=int(omni.usd.get_context().get_stage_id())
     controlled=a.controlled_actor;previous_fallen=np.zeros(a.characters,bool)
     if not 0<=controlled<a.characters:raise ValueError('Controlled actor out of range')
-    from anon_joint_telemetry import JointTelemetry
+    from source.pmx_prototype.training.anon_joint_telemetry import JointTelemetry
     telemetry=JointTelemetry(env) if a.manual_control else None
     limits=np.array([inspector_planar_speed_limit(row,env.cfg) for row in env.commands.cpu().numpy()])
-    def publish(seq,falls=None,resets=None,fallen=None,selection_changed=False):
+    def publish(seq,falls=None,resets=None,fallen=None,selection_changed=False,push=None,drag=None):
         applied=env.commands.cpu().numpy().copy()
         planned=env.continuous_ref_commands
         if env.cfg.get('command_yaw_limit_by_speed'):applied[:,2]=planned[:,2].cpu().numpy()
@@ -107,6 +108,8 @@ try:
             resets=np.zeros(a.characters,bool) if resets is None else resets,
             roots=env.root.cpu().numpy(),joint_positions=env.q.cpu().numpy(),controlled_actor=controlled,
             fallen=np.zeros(a.characters,bool) if fallen is None else fallen,worker_pid=os.getpid(),physics_stage_id=stage_id)
+        if push is not None:state['applied_push_json']=json.dumps(push)
+        if drag is not None:state['applied_drag_json']=json.dumps(drag)
         if telemetry is not None:
             state.update(telemetry.read(env,index=controlled,reset=seq==-1 or selection_changed or bool(resets[controlled])),
                 checkpoint=str(a.checkpoint),generation=f'actor_{controlled}')
@@ -140,11 +143,14 @@ try:
         requested[:,:2]*=np.minimum(1.,limits/np.maximum(np.linalg.norm(requested[:,:2],axis=1),1e-6))[:,None]
         requested[:,2]=np.clip(requested[:,2],-env.cfg.get('max_yaw',.6),env.cfg.get('max_yaw',.6))
         env.commands.copy_(torch.as_tensor(requested,device=env.device));env._pending_command_delta=None
+        push=None
+        drag_request=request.get('drag_force') if a.manual_control and not resets[controlled] and not request.get('acceptance_inputs') else None
         with torch.inference_mode():
             if request.get('push_character') and controlled>=0:
-                from anon_character_push import apply_requested_push
-                print('CHARACTER_PUSH',json.dumps(apply_requested_push(env,request['push_character'],controlled)),flush=True)
-            _,_,done,extras=env.step(policy(env.get_observations()))
+                push=apply_requested_push(env,request['push_character'],controlled)
+                print('CHARACTER_PUSH',json.dumps(push),flush=True)
+            with apply_drag_during_step(env,drag_request,controlled) as drag:
+                _,_,done,extras=env.step(policy(env.get_observations()))
         env.refresh()
         ended=done.cpu().numpy().astype(bool)
         fallen=(done & ~extras['time_outs']).cpu().numpy().astype(bool)
@@ -152,7 +158,8 @@ try:
         automatic=ended.copy()
         if a.manual_control:automatic[controlled]=False
         previous_fallen=fallen & ~automatic
-        publish(int(request['seq']),falls,resets|automatic,fallen=fallen & ~automatic,selection_changed=selection_changed)
+        publish(int(request['seq']),falls,resets|automatic,fallen=fallen & ~automatic,selection_changed=selection_changed,
+                push=push,drag=drag)
 except BaseException:
     journal.mark('failed','See policy_worker.log');traceback.print_exc();raise
 finally:

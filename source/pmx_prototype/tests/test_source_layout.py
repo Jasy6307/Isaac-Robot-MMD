@@ -15,11 +15,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from textwrap import dedent
 import unittest
 
 import numpy as np
 
-from source_bundle import copy_sources
+from source_bundle import copy_sources, source_files
 from source_layout import SOURCE_DIR, config_path
 
 
@@ -46,9 +47,38 @@ class SourceLayoutTests(unittest.TestCase):
         return result
 
     def test_legacy_import_keeps_function_globals_and_project_root(self):
+        canonical = importlib.import_module('source.pmx_prototype.diagnostics.audit_anon_gait')
         legacy = importlib.import_module('audit_anon_gait')
+        self.assertIs(legacy, canonical)
+        self.assertIs(importlib.import_module('diagnostics.audit_anon_gait'), canonical)
+        self.assertIs(importlib.import_module('source.pmx_prototype.audit_anon_gait'), canonical)
         self.assertIs(legacy.audit.__globals__, vars(legacy))
         self.assertEqual(legacy.ROOT, SOURCE_DIR.parents[1])
+        campaign = importlib.import_module('source.pmx_prototype.training.push_pipeline.campaign')
+        self.assertIs(importlib.import_module('source.pmx_prototype.push_pipeline.campaign'), campaign)
+        self.assertIs(importlib.import_module('training.push_pipeline.campaign'), campaign)
+
+    def test_snapshot_includes_imported_submodule(self):
+        files = source_files(['train_anon_push_recovery.py'])
+        self.assertIn('training/push_pipeline/campaign.py', files)
+
+    def test_pmx_cli_help_and_list_work_without_pythonpath(self):
+        script = SOURCE_DIR / 'pmx.py'
+        with tempfile.TemporaryDirectory() as folder:
+            listing = self.run_command(script, ['list'], folder).stdout
+            self.assertIn('measure_gait_slip', listing)
+            self.assertNotIn('anon_crowd_worker', listing)
+            self.assertNotIn('collect_unified_teachers', listing)
+            self.assertNotIn('distill_unified_actor', listing)
+            self.assertNotIn('package_unified_walk_run', listing)
+            for arguments, expected in (
+                (['experiments', 'list'], 'run_split_scratch'),
+                (['diagnostics', 'locomotion', '--help'], 'response'),
+            ):
+                with self.subTest(arguments=arguments):
+                    self.assertIn(expected, self.run_command(script, arguments, folder).stdout)
+            legacy = self.run_command('-m', ['source.pmx_prototype.preview_mutsumi', '--help'], PROJECT_ROOT)
+            self.assertIn('--list-dances', legacy.stdout)
 
     def test_direct_and_unified_commands_compute_identical_slip(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -78,25 +108,53 @@ class SourceLayoutTests(unittest.TestCase):
             files = copy_sources(folder, ['train_anon_locomotion.py', 'train_anon_lab.py',
                                          'build_anon_v3.py', 'build_anon_v4.py',
                                          'measure_gait_slip.py', 'anon_v5_config.json',
-                                         'secondary_profiles.py'])
+                                         'preview_mutsumi.py', 'compare_locomotion_video.py'])
             for required in ('training/reference_asset_builder.py', 'runtime/physical_character.py',
                              'training/build_anon_v4.py', 'training/anon_lab_direct_env.py',
                              'diagnostics/measure_gait_slip.py',
                              'archive/configs/anon_v5_config.json',
                              'configs/training/v5/anon_v5_config.json',
-                             'configs/physics/secondary_default.json'):
+                             'configs/physics/secondary_default.json', 'ffmpeg_path.py'):
                 self.assertIn(required, files)
             probe = folder / 'probe.py'
-            probe.write_text(
-                "import source_layout\nimport build_anon_v3, build_anon_v4, source_bundle\n"
-                "from pathlib import Path\n"
-                "assert Path(build_anon_v3.__file__).parent == source_layout.SOURCE_DIR / 'training'\n"
-                "assert callable(build_anon_v4.ensure_asset)\n",
-                encoding='utf-8',
-            )
-            self.run_command(probe, [], folder)
-            self.run_command(folder / 'train_anon_locomotion.py', ['--help'], folder)
-            self.run_command(folder / 'diagnostics/measure_gait_slip.py', ['--help'], folder)
+            probe.write_text(dedent('''\
+                from importlib import import_module
+                import runpy
+                import sys
+                from pathlib import Path
+
+                bundle = Path(__file__).resolve().parent
+                if len(sys.argv) > 1:
+                    script = bundle / sys.argv[1]
+                    sys.path[0] = str(script.parent)
+                    sys.argv = [str(script), *sys.argv[2:]]
+                    try:
+                        runpy.run_path(str(script), run_name='__main__')
+                    except SystemExit as error:
+                        assert error.code in (0, None), error
+                else:
+                    import source_layout
+                    import source.pmx_prototype.source_layout
+                    assert source.pmx_prototype.source_layout is source_layout
+                    import build_anon_v4
+                    from source.pmx_prototype.training import build_anon_v4 as canonical
+                    assert build_anon_v4 is canonical
+                    assert Path(canonical.__file__).parent == bundle / 'training'
+                    assert callable(canonical.ensure_asset)
+
+                package = 'source.pmx_prototype'
+                assert list(import_module(package).__path__) == [str(bundle)]
+                for name in tuple(sys.modules):
+                    assert name.split('.')[0] not in ('omni', 'pxr', 'isaacsim', 'isaaclab'), name
+                    if name.startswith(package + '.') or name == 'source_layout':
+                        file = getattr(sys.modules[name], '__file__', None)
+                        assert file is None or Path(file).is_relative_to(bundle), (name, file)
+                '''), encoding='utf-8')
+            self.run_command('-S', [probe], folder)
+            for script in ('train_anon_locomotion.py', 'diagnostics/measure_gait_slip.py',
+                           'tools/preview_mutsumi.py', 'tools/compare_locomotion_video.py'):
+                with self.subTest(script=script):
+                    self.assertIn('usage:', self.run_command(probe, [script, '--help'], folder).stdout)
 
     def test_config_paths_preserve_custom_files_and_old_project_aliases(self):
         expected = resolve_source('secondary_default.json')

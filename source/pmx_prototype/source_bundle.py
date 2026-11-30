@@ -4,7 +4,22 @@ import json
 from pathlib import Path
 import shutil
 
-from source_layout import MODULE_LOCATIONS, SOURCE_DIR
+from source_layout import MODULE_LOCATIONS, PACKAGE, SOURCE_DIR
+
+
+def _imported_modules(node, package):
+    if isinstance(node, ast.Import):
+        yield from (alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom):
+        if node.level > len(package) + 1:
+            return
+        module = node.module
+        if node.level:
+            ancestors = package[:len(package) + 1 - node.level]
+            module = '.'.join(part for part in (PACKAGE, *ancestors, module) if part)
+        if module:
+            yield module
+            yield from (f'{module}.{alias.name}' for alias in node.names)
 
 
 def source_files(names, source_dir=SOURCE_DIR):
@@ -14,6 +29,7 @@ def source_files(names, source_dir=SOURCE_DIR):
     run while a training snapshot or release is being packaged.
     """
     source_dir = Path(source_dir)
+    source_root = source_dir.resolve()
     archived = {}
     catalog = source_dir / 'archive/catalog.json'
     if catalog.exists():
@@ -28,7 +44,7 @@ def source_files(names, source_dir=SOURCE_DIR):
         if relative in resolved:
             continue
         path = (source_dir / relative).resolve()
-        if not path.is_relative_to(source_dir.resolve()):
+        if not path.is_relative_to(source_root):
             raise ValueError(f'Source must be inside the PMX source directory: {relative}')
         if not path.is_file():
             raise FileNotFoundError(path)
@@ -37,6 +53,10 @@ def source_files(names, source_dir=SOURCE_DIR):
             pending.extend((archived[requested], 'archive/catalog.json'))
         if path.suffix != '.py':
             continue
+        relative_path = Path(relative)
+        parents = relative_path.parents
+        pending.extend((parent / '__init__.py').as_posix() for parent in parents
+                       if (source_dir / parent / '__init__.py').is_file())
         tree = ast.parse(path.read_text(encoding='utf-8-sig'), filename=str(path))
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -45,18 +65,11 @@ def source_files(names, source_dir=SOURCE_DIR):
                     and isinstance(node.args[0].value, str)
                     and node.args[0].value.endswith(('.json','.py','.mdl'))):
                 pending.append(node.args[0].value)
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                modules = [node.module] if node.module else []
-            else:
-                continue
-            for module in modules:
-                if module.startswith('source.pmx_prototype.'):
-                    module = module.removeprefix('source.pmx_prototype.')
-                candidate = module.replace('.', '/') + '.py'
-                if (source_dir / MODULE_LOCATIONS.get(candidate, candidate)).is_file():
-                    pending.append(candidate)
+            for module in _imported_modules(node, relative_path.parts[:-1]):
+                stem = module.removeprefix(PACKAGE + '.').replace('.', '/')
+                for candidate in (stem + '.py', stem + '/__init__.py'):
+                    if (source_dir / MODULE_LOCATIONS.get(candidate, candidate)).is_file():
+                        pending.append(candidate)
     return tuple(sorted(resolved))
 
 

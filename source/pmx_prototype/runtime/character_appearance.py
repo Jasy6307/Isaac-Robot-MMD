@@ -7,7 +7,7 @@ if str(_source_dir) not in _sys.path:
     _sys.path.insert(0, str(_source_dir))
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
-from pxr import Gf, Sdf, UsdShade, UsdGeom, UsdLux
+from pxr import Gf, Sdf, UsdShade, UsdGeom, UsdLux, UsdSkel
 from source.pmx_prototype.runtime.appearance_defaults import (
     BANGS_SHADOW_LEVEL, CEL_BRIGHTNESS_SCALE, ENVIRONMENT_SCALE, FABRIC_SHADOW_DARKEN,
     FABRIC_SHADOW_PALETTE, FACE_SHAPING, TOON_INK, cel_material,
@@ -115,6 +115,9 @@ def add_character_outline(stage, width=.002,character_root="/World/Character",me
     if not kept:return
     stage.DefinePrim(destination,'Mesh').GetReferences().AddInternalReference(source)
     mesh=UsdGeom.Mesh.Get(stage,destination)
+    targets=UsdSkel.BindingAPI(original_mesh).GetBlendShapeTargetsRel().GetTargets()
+    if targets:
+        UsdSkel.BindingAPI(mesh).CreateBlendShapeTargetsRel().SetTargets(targets)
     for child in list(mesh.GetPrim().GetChildren()):
         child.SetActive(False)
     points=np.asarray(mesh.GetPointsAttr().Get())
@@ -210,14 +213,14 @@ class DefaultCharacterLook:
     def __init__(self, stage, center=(0., 0., 0.), character_root='/World/Character', *,
                  environment_scale=ENVIRONMENT_SCALE, brightness_scale=CEL_BRIGHTNESS_SCALE,
                  face_shaping=FACE_SHAPING, bangs_shadow_level=BANGS_SHADOW_LEVEL):
-        from source.pmx_prototype.character_semantics import adapt_mutsumi_materials
+        from source.pmx_prototype.runtime.character_semantics import adapt_mutsumi_materials
         self.semantic_mapping=adapt_mutsumi_materials(stage,character_root)
         if self.semantic_mapping:print('[Appearance] '+str(self.semantic_mapping),flush=True)
         self.face_light=apply_bright_character_look(stage,center,character_root=character_root)
         UsdLux.DomeLight.Get(stage,'/World/Light').GetIntensityAttr().Set(550*environment_scale)
         apply_cel_look(stage, brightness_scale=brightness_scale, face_shaping=face_shaping,
                        character_root=character_root)
-        from source.pmx_prototype.bangs_shadow import BangsShadow
+        from source.pmx_prototype.runtime.bangs_shadow import BangsShadow
         self.bangs=None
         try:
             self.bangs=BangsShadow(stage,shadow_level=bangs_shadow_level,character_root=character_root)

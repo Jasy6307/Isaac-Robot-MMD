@@ -60,6 +60,11 @@
     "suite": "cpu"
   },
   {
+    "path": "source/train_workflow/tests/test_g1_training_scene.py",
+    "area": "g1",
+    "suite": "cpu"
+  },
+  {
     "path": "source/train_workflow/tests/test_joint_constraints.py",
     "area": "g1",
     "suite": "usd"
@@ -173,6 +178,11 @@
     "path": "source/pmx_prototype/tests/test_camera_bounds_cache.py",
     "area": "pmx",
     "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_dance_expressions.py",
+    "suite": "usd",
+    "area": "pmx"
   },
   {
     "path": "source/pmx_prototype/tests/test_dance_pose_interpolation.py",
@@ -311,5 +321,100 @@
     "path": "tests/test_round3_asset_regression.py",
     "area": "infra",
     "suite": "assets"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_acceptance_video.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_character_push.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_crowd_commands.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_crowd_display.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_crowd_inspector.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_crowd_pipeline.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_environment.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_inspector_preview.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_interpolated_display.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_joint_monitor.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_lateral_support.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_push_bands.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_push_pipeline.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_push_recovery.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_recovery_actor.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_anon_startup_progress.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_hand_skirt_clearance.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_idle_head_alignment.py",
+    "area": "pmx",
+    "suite": "cpu"
+  },
+  {
+    "path": "source/pmx_prototype/tests/test_secondary_light_mode.py",
+    "area": "pmx",
+    "suite": "cpu"
   }
 ]

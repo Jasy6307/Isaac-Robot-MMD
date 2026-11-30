@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import find_peaks
 from scipy.spatial.transform import Rotation
-from retarget_100style import read_bvh
+from source.pmx_prototype.motion.retarget_100style import read_bvh
 
 ROOT=PROJECT_ROOT
 nodes,p,r,dt=read_bvh(ROOT/'media/mocap/100style/Neutral_SW.bvh')

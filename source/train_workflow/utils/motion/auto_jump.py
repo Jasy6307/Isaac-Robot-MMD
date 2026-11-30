@@ -147,31 +147,26 @@ def apply_review(report, review):
 def analyze_h5(path, robot_usd, frames=None, *, ground_z=0., root_anchor_z=None):
     """USD FK uses the reference's recorded baseline, not a learned policy."""
     import h5py
-    from scipy.spatial.transform import Rotation
+    from source.train_workflow.utils.format.hdf5 import read_joint_channels, read_root_deltas, world_root_rotation
     from source.train_workflow.utils.grounding.visible import visible_hull
+    from source.train_workflow.utils.playback.baseline import G1_TPOSE_ROOT_POS, LEGACY_H5_ROOT_QUAT_WXYZ, playback_baseline
     from source.train_workflow.utils.retarget.upper_body_ik import read_joints
     from .neck_reference import NECK_JOINTS
     from .robot_fk import robot_fk
-    from .self_collision import playback_baseline
 
     path = Path(path).resolve()
     robot_usd = Path(robot_usd).resolve()
     if frames is not None and frames < 3:
         raise ValueError("Analysis requires at least three source frames")
-    root = Path(__file__).resolve().parents[4]
     with h5py.File(path) as f:
-        names = list(f["joint_names"].asstr()[:])
         count = min(len(f["joint_pos_delta"]), frames or len(f["joint_pos_delta"]))
-        q = f["joint_pos_delta"][:count]
-        baseline = np.asarray(f.attrs.get("record_baseline_joint_pos",
-                              playback_baseline(names, root / "source/my_task/g1_replay_env_cfg.py")))
-        pos = f["root_pos_delta"][:count]
-        quat = f["root_quat_delta_wxyz"][:count]
+        names, q, fps = read_joint_channels(f, slice(count))
+        baseline = playback_baseline(names, attrs=f.attrs)
+        pos, quat = read_root_deltas(f, slice(count))
         valid = f["root_valid"][:count].astype(bool)
-        fps = float(f.attrs["fps"])
-        anchor = np.asarray(f.attrs.get("record_root_anchor_quat_wxyz", [.70710678, 0, 0, .70710678]))
+        anchor = np.asarray(f.attrs.get("record_root_anchor_quat_wxyz", LEGACY_H5_ROOT_QUAT_WXYZ))
         if root_anchor_z is None:
-            root_anchor_z = float(f.attrs.get("record_root_anchor_pos", [0., 0., .76])[2])
+            root_anchor_z = float(f.attrs.get("record_root_anchor_pos", G1_TPOSE_ROOT_POS)[2])
     if not np.isfinite(q).all() or not np.isfinite(pos).all() or not np.isfinite(quat).all():
         raise ValueError("Non-finite reference")
     if not np.isfinite([ground_z, root_anchor_z]).all():
@@ -190,8 +185,7 @@ def analyze_h5(path, robot_usd, frames=None, *, ground_z=0., root_anchor_z=None)
         rotations = {link: old_rotations[link].numpy() for link in ankle_links}
         positions = {link: old_positions[link].numpy() for link in ankle_links}
     feet = np.stack([positions[link] for link in ankle_links], axis=1)
-    rotation = (Rotation.from_quat(quat[:, [1, 2, 3, 0]]) *
-                Rotation.from_quat(anchor[[1, 2, 3, 0]])).as_matrix()
+    rotation = world_root_rotation(quat, anchor).as_matrix()
     feet = np.einsum("nij,nkj->nki", rotation, feet) + pos[:, None]
     sole_heights = []
     for side, link in enumerate(ankle_links):

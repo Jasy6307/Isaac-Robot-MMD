@@ -7,6 +7,7 @@ _source_dir = _Path(__file__).resolve().parents[1]
 if str(_source_dir) not in _sys.path:
     _sys.path.insert(0, str(_source_dir))
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 import argparse
 import json
@@ -19,7 +20,7 @@ p.add_argument('--panels',nargs=3,type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
 p.add_argument('--titles',nargs=3,help='Explicit panel names for the comparison stage')
 a=p.parse_args();a.output.parent.mkdir(parents=True,exist_ok=True)
-ff=str(next((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe')))
+ff=find_ffmpeg()
 reports=[json.loads((x/'report.json').read_text()) for x in a.panels]
 for report in reports[1:]:
     for key in ['camera_offsets','resolution','secondary_settings','appearance_defaults_sha256','frames_per_view']:

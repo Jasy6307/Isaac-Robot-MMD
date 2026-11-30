@@ -4,7 +4,7 @@ import math
 
 import torch
 
-from anon_lateral_followup import LoadedFollowupReward
+from source.pmx_prototype.training.anon_lateral_followup import LoadedFollowupReward
 
 
 class SideSupportReward:

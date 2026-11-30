@@ -139,6 +139,26 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(sum("[质量状态]" in line for line in lines),3)
         self.assertTrue(any("距当前 2 次" in line for line in lines))
 
+    def test_adaptive_progress_reports_next_check_without_a_total_budget(self):
+        logger,p,lines=self.make(start=499,total=None)
+        with p:
+            p.set_block(done=0,count=1,stage="short",strength=.1,learning_rate=.001,next_probe=1)
+            logger.log(**self.kwargs(499,499,500))
+            p.curriculum_checked(dict(stage="short",latest=dict(iteration=500,stage="short",qualified=9,tested=10,
+                required_fraction=.9,streak=1,required_streak=2)))
+            p.set_block(done=1,count=250,stage="long",strength=1.,learning_rate=.0001,next_probe=501)
+            logger.log(**self.kwargs(500,500,750))
+        state=p.snapshot()
+        self.assertEqual(state["cumulative_completed"],501)
+        self.assertIsNone(state["cumulative_target"])
+        self.assertIsNone(state["invocation_percent"])
+        self.assertIsNone(state["total_eta_s"])
+        self.assertEqual(state["next_coverage_at_cumulative_completed"],1000)
+        self.assertEqual(state["next_validation_eta_s"],998.)
+        self.assertEqual(state["stage_completed"],1)
+        self.assertTrue(any("合格片段 9/10" in line for line in lines))
+        self.assertEqual(logger.calls[-1]["total_it"],750)
+
     def test_manual_interrupt_is_stopped_instead_of_failed_and_restores_logger(self):
         with tempfile.TemporaryDirectory() as directory:
             logger,p,lines=self.make(directory=directory)
@@ -204,12 +224,12 @@ class ProgressTests(unittest.TestCase):
         progress.next_probe=None
         self.assertEqual(progress.remaining_validation_cycles(),0)
 
-    def test_final_validation_is_added_when_the_budget_is_not_a_probe(self):
+    def test_off_grid_budget_does_not_add_a_validation_cycle(self):
         _,progress,_=self.make(total=1000,initial=1.)
         progress.phase="learning"
         progress.next_probe=900
         progress.done=900
-        self.assertEqual(progress.remaining_validation_cycles(),2)
+        self.assertEqual(progress.remaining_validation_cycles(),1)
 
     def test_recent_validation_samples_replace_earlier_ones(self):
         clock=self.Clock()

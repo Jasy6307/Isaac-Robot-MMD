@@ -1,16 +1,17 @@
 """The single-character Inspector controls one row of the crowd batch."""
 import math
 import numpy as np
-from anon_inspector_ui import PolicyInspector,has_foreground
-from anon_inspector_controls import keyboard_event_names
+from source.pmx_prototype.training.anon_inspector_ui import PolicyInspector,has_foreground
+from source.pmx_prototype.training.anon_inspector_controls import keyboard_event_names
 
 
 class CrowdInspector(PolicyInspector):
-    def __init__(self,config,output,catalog,active,render_target,*,count,selected=0,actor_collisions=False):
+    def __init__(self,config,output,catalog,active,render_target,*,count,selected=0,actor_collisions=False,link_names=()):
         self.actor_count=count;self.selected_actor=selected;self.actor_collisions=actor_collisions
         self.background_paused=False;self.reset_all_pending=False;self.actor_buttons={}
         self.follow_selected=True
-        super().__init__(config,output,catalog,active,render_target,header_builder=self.build_actor_header)
+        super().__init__(config,output,catalog,active,render_target,header_builder=self.build_actor_header,
+                         link_names=link_names)
         for index,name in enumerate(('Angle','Side','Back','Front')):
             self.camera_buttons[name].set_clicked_fn(lambda i=index:self.select_camera(i))
 
@@ -42,6 +43,10 @@ class CrowdInspector(PolicyInspector):
         if not 0<=index<self.actor_count or index==self.selected_actor:return
         self.finish_playback('stopped')
         self.controls.stop();self.controls.consume_reset();self.controls.consume_push()
+        if self.push_viewport is not None:
+            self.push_viewport.clear()
+            self.push_viewport.waist=None
+            self.push_viewport.last_push=None
         self.selected_actor=index;self.reset_camera();self.history.clear()
         if self.joint_monitor is not None:
             self.joint_monitor.ingest(dict(joint_state_valid=False,joint_state_error='Waiting for selected actor'))

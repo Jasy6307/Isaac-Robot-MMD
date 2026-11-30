@@ -6,8 +6,12 @@ can skip CSV bone interpolation and retarget mapping.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import os
+from pathlib import Path
+import shutil
+import tempfile
 from typing import Any
 
 import numpy as np
@@ -126,12 +130,98 @@ def _as_str_list(arr: Any) -> list[str]:
     return out
 
 
-def write_hdf5_motion(path: str, motion: Hdf5Motion) -> str:
+def read_joint_channels(stream, selection=slice(None), *, default_fps=None):
+    """Read recorded values without changing the on-disk joint dtype or order."""
+    fps = stream.attrs["fps"] if default_fps is None else stream.attrs.get("fps", default_fps)
+    return _as_str_list(stream["joint_names"][:]), stream["joint_pos_delta"][selection], float(fps)
+
+
+def read_root_deltas(stream, selection=slice(None)):
+    return stream["root_pos_delta"][selection], stream["root_quat_delta_wxyz"][selection]
+
+
+def world_root_rotation(delta_wxyz, anchor_wxyz):
+    """H5 uses WXYZ deltas in world order: world = delta * anchor."""
+    from scipy.spatial.transform import Rotation
+
+    return (Rotation.from_quat(np.asarray(delta_wxyz)[:, [1, 2, 3, 0]]) *
+            Rotation.from_quat(np.asarray(anchor_wxyz)[[1, 2, 3, 0]]))
+
+
+def continuous_quaternions(matrices, anchor_wxyz):
+    """Encode world rotations as sign-continuous WXYZ deltas."""
+    from scipy.spatial.transform import Rotation
+
+    anchor = Rotation.from_quat(np.asarray(anchor_wxyz)[[1, 2, 3, 0]])
+    encoded = (Rotation.from_matrix(matrices) * anchor.inv()).as_quat()[:, [3, 0, 1, 2]]
+    for i in range(1, len(encoded)):
+        if encoded[i-1] @ encoded[i] < 0:
+            encoded[i] *= -1
+    return encoded
+
+
+@contextmanager
+def _stage_hdf5(output, *, overwrite=False):
+    output = Path(output)
+    if not overwrite and (output.exists() or output.is_symlink()):
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".motion-", suffix=".h5.tmp", dir=output.parent)
+    os.close(fd)
+    temporary = Path(name)
+    try:
+        yield temporary
+        if overwrite:
+            os.replace(temporary, output)
+        elif os.name == "nt":
+            temporary.rename(output)
+        else:
+            os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _copy_motion_prefix(source, target, count, total, h5py):
+    target.attrs.update(source.attrs)
+    for name, value in source.items():
+        if isinstance(value, h5py.Group):
+            _copy_motion_prefix(value, target.create_group(name), count, total, h5py)
+        elif name != "joint_names" and value.ndim and value.shape[0] == total:
+            clipped = target.create_dataset(name, data=value[:count], dtype=value.dtype)
+            clipped.attrs.update(value.attrs)
+        else:
+            source.copy(value, target, name=name)
+
+
+@contextmanager
+def edit_hdf5_motion(source, output, *, frames=None, overwrite=False):
+    """Edit a staged copy and publish it only after all changes are written.
+
+    By default the full file is copied, including unrecognized channels and metadata.
+    Prefix exports clip the first axis of frame-length channels, except joint names.
+    """
+    h5py = _ensure_h5py()
+    with _stage_hdf5(output, overwrite=overwrite) as temporary:
+        if frames is not None:
+            with h5py.File(source, "r") as original:
+                total = len(original["joint_pos_delta"])
+                if not 1 <= frames <= total:
+                    raise ValueError("Invalid motion prefix length")
+                if frames < total:
+                    with h5py.File(temporary, "w") as target:
+                        _copy_motion_prefix(original, target, frames, total, h5py)
+                        yield target
+                    return
+        shutil.copyfile(source, temporary)
+        with h5py.File(temporary, "r+") as target:
+            yield target
+
+
+def write_hdf5_motion(path: str, motion: Hdf5Motion, *, attributes=None) -> str:
     h5py = _ensure_h5py()
     out_path = os.path.abspath(path)
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
-    with h5py.File(out_path, "w") as f:
+    with _stage_hdf5(out_path, overwrite=True) as temporary, h5py.File(temporary, "w") as f:
         utf8 = h5py.string_dtype(encoding="utf-8")
         f.attrs["schema_version"] = HDF5_SCHEMA_VERSION
         f.attrs["fps"] = float(motion.fps)
@@ -155,6 +245,8 @@ def write_hdf5_motion(path: str, motion: Hdf5Motion) -> str:
         debug = f.create_group("debug")
         debug.create_dataset("root_rot_bone", data=np.asarray(motion.root_rot_bone, dtype=utf8))
         debug.create_dataset("root_rpy_deg", data=np.asarray(motion.root_rpy_deg, dtype=np.float32))
+        if attributes:
+            f.attrs.update(attributes)
     return out_path
 
 
@@ -169,10 +261,9 @@ def load_hdf5_motion(path: str) -> Hdf5Motion:
             raise ValueError(f"HDF5 schema 不匹配: {schema} != {HDF5_SCHEMA_VERSION}")
 
         frames = np.asarray(f.get("frames"), dtype=np.int32)
-        joint_names = _as_str_list(np.asarray(f.get("joint_names")))
-        joint_pos_delta = np.asarray(f.get("joint_pos_delta"), dtype=np.float32)
-        root_pos_delta = np.asarray(f.get("root_pos_delta"), dtype=np.float32)
-        root_quat_delta_wxyz = np.asarray(f.get("root_quat_delta_wxyz"), dtype=np.float32)
+        joint_names, joint_pos_delta, fps = read_joint_channels(f, default_fps=HDF5_DEFAULT_FPS)
+        joint_pos_delta = joint_pos_delta.astype(np.float32, copy=False)
+        root_pos_delta, root_quat_delta_wxyz = (d.astype(np.float32, copy=False) for d in read_root_deltas(f))
         root_valid = np.asarray(f.get("root_valid"), dtype=np.bool_)
         root_rot_bone = _as_str_list(np.asarray(f.get("debug/root_rot_bone"))) if "debug/root_rot_bone" in f else [""] * len(frames)
         if "debug/root_rpy_deg" in f:
@@ -209,7 +300,7 @@ def load_hdf5_motion(path: str) -> Hdf5Motion:
             root_rpy_deg=root_rpy_deg,
             source_csv=str(f.attrs.get("source_csv", "")),
             has_hand_data=bool(f.attrs.get("has_hand_data", False)),
-            fps=float(f.attrs.get("fps", HDF5_DEFAULT_FPS)),
+            fps=fps,
             knee_hinge_projection=bool(f.attrs.get("knee_hinge_projection", True)),
             root_quat_rpy_scale=(rq_scale[0], rq_scale[1], rq_scale[2]),
             root_quat_rpy_axis_idx=(rq_idx[0], rq_idx[1], rq_idx[2]),

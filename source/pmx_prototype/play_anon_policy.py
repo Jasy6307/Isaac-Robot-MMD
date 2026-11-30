@@ -10,7 +10,6 @@ import argparse
 import json
 import math
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
@@ -20,11 +19,12 @@ launch_started=time.perf_counter()
 ROOT=PROJECT_ROOT
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
-from source.pmx_prototype.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY,SKIRT_EDGE_STRIDES,SECONDARY_MODES
-from anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT, PRESETS
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY,SKIRT_EDGE_STRIDES,SECONDARY_MODES
+from source.pmx_prototype.training.anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT, PRESETS
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--checkpoint',type=Path)
-parser.add_argument('--pmx',type=Path,default=ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+parser.add_argument('--pmx',type=Path,default=ROOT/'media/anon/Anon Chihaya.pmx')
 parser.add_argument('--headless',action='store_true')
 parser.add_argument('--real-time',action='store_true',help='Use the viewer pacing clock in headless playback')
 parser.add_argument('--render-fps',type=int,choices=[30,60],help='Display rate; 60 interpolates while the policy still runs at 30 Hz')
@@ -88,16 +88,16 @@ if any(event.get('switch_to') for event in script_events.values()):
     parser.error('Live checkpoint switching was removed. Run the control script separately for each checkpoint.')
 policy_config=json.loads((args.checkpoint.parent/'env_config.json').read_text(encoding='utf-8'))
 if args.policy_config_override:policy_config.update(json.loads(args.policy_config_override.read_text(encoding='utf-8')))
-from anon_config_compat import clean_legacy_config
+from source.pmx_prototype.training.anon_config_compat import clean_legacy_config
 policy_config=clean_legacy_config(policy_config)
 version=policy_config.get('natural_gait_version',5)
 args.output.mkdir(parents=True,exist_ok=True)
 ipc=args.output/('ipc_'+uuid.uuid4().hex[:8]); ipc.mkdir()
 worker_log=(args.output/'policy_worker.log').open('w',encoding='utf-8')
 worker=None
-from anon_policy_transport import PolicyServer
+from source.pmx_prototype.training.anon_policy_transport import PolicyServer
 channel=PolicyServer(ipc,args.transport)
-from anon_startup_progress import StartupJournal,StartupWindow
+from source.pmx_prototype.runtime.anon_startup_progress import StartupJournal,StartupWindow
 startup=StartupJournal(args.output,'viewer',started=launch_started)
 startup.mark('engine','Starting three independent runtimes in parallel' if args.secondary_worker and not args.serial_startup else '')
 worker_args=[sys.executable,'-u',str(resolve_source('anon_policy_worker.py')),'--checkpoint',str(args.checkpoint),'--ipc',str(ipc),'--body-device',args.body_device,*channel.worker_args]
@@ -116,7 +116,7 @@ try:
     if not args.serial_startup:
         worker=subprocess.Popen(worker_args,stdout=worker_log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
         if args.secondary_worker and not args.no_secondary_physics:
-            from anon_secondary_stream import AnonSecondaryStream
+            from source.pmx_prototype.runtime.anon_secondary_stream import AnonSecondaryStream
             secondary_stream=AnonSecondaryStream(args)
     from isaacsim import SimulationApp
     app=SimulationApp({'headless':args.headless,'width':W,'height':H,'renderer':'RaytracedLighting',
@@ -144,7 +144,7 @@ from PIL import Image,ImageDraw,ImageFont
 import omni.usd
 from pxr import Gf,UsdGeom,UsdLux,UsdSkel,Vt
 from omni.kit.viewport.utility import get_active_viewport
-from physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
 from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
 
 
@@ -188,7 +188,7 @@ try:
     policy_config=json.loads(str(state['config_json']))
     startup_stage('assets')
     motion=LiveBodyMotion(ROOT/'output/pmx_prototype/character.usdc',args.pmx,secondary_profile=args.secondary_profile if not args.legacy_secondary_physics else None)
-    from secondary_profiles import apply_secondary_mode
+    from source.pmx_prototype.runtime.secondary_profiles import apply_secondary_mode
     motion.rig_settings=apply_secondary_mode(motion.rig_settings,args.secondary_mode)
     motion.rig_settings['max_node_distance_from_target_m']=2.
     motion.rig_settings['preview_skirt_edge_stride']=args.skirt_edge_stride
@@ -231,7 +231,7 @@ try:
     ground.CreatePointsAttr([(-50,-50,-.006),(50,-50,-.006),(50,50,-.006),(-50,50,-.006)])
     ground.CreateFaceVertexCountsAttr([4]); ground.CreateFaceVertexIndicesAttr([0,1,2,3]); ground.CreateSubdivisionSchemeAttr('none')
     ground.CreateDisplayColorAttr([(.24,.28,.32)])
-    from character_appearance import DefaultCharacterLook,apply_bright_character_look
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook,apply_bright_character_look
     import inspect,hashlib
     look_source = (b''.join(resolve_source(name).read_bytes() for name in
                    ('appearance_defaults.py', 'character_appearance.py', 'cel_studio.mdl'))
@@ -263,9 +263,10 @@ try:
         physics.runtime_costs[:]=0;physics.runtime_calls=0
     models=[ui.SimpleFloatModel(0) for _ in range(3)]
     if args.inspector:
-        from anon_inspector_ui import PolicyInspector
+        from source.pmx_prototype.training.anon_inspector_ui import PolicyInspector
         inspector=PolicyInspector(policy_config,args.output,catalog,active_policy,args.render_fps,
-                                  allow_acceptance=args.control_script is None,joint_monitor=args.joint_monitor)
+                                  allow_acceptance=args.control_script is None,joint_monitor=args.joint_monitor,
+                                  link_names=links)
     elif not args.headless:
         panel=ui.Window('Anon live policy | Hair and skirt PhysX',width=390,height=230)
         with panel.frame:
@@ -280,7 +281,7 @@ try:
     # Build the live UI before waiting on the isolated PhysX worker. Worker
     # startup can take a while on first launch, so keep the viewport responsive.
     if not args.no_secondary_physics and args.secondary_worker:
-        from anon_secondary_stream import AnonSecondaryStream
+        from source.pmx_prototype.runtime.anon_secondary_stream import AnonSecondaryStream
         secondary_started=time.perf_counter()
         print('ANON_SECONDARY_STARTING',flush=True)
         startup_stage('secondary')
@@ -306,17 +307,17 @@ try:
                   (4,(.15,0,-.6)),(4,(0,0,.6)),(4,(0,0,-.6)),(3,(0,0,0))]
     def command_at(t):
         if policy_config.get('unified_walk_run'):
-            from unified_command_suite import demo_command
+            from source.pmx_prototype.motion.unified_command_suite import demo_command
             return demo_command(t)
         if policy_config.get('continuous_commands') and not policy_config.get('amp_forward_only'):
-            from continuous_command_suite import demo_command
+            from source.pmx_prototype.motion.continuous_command_suite import demo_command
             return demo_command(t,pivots=policy_config.get('demo_pivots',False))
         for seconds,cmd in schedule:
             if t<seconds:return cmd
             t-=seconds
         return (0,0,0)
     if args.record_video:
-        ff=shutil.which('ffmpeg') or str(next((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe')))
+        ff=find_ffmpeg()
         args.record_video=args.record_video.resolve(); args.record_video.parent.mkdir(parents=True,exist_ok=True)
         encoder=subprocess.Popen([ff,'-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r','30','-i','pipe:0',
                                   '-c:v','libx264','-crf','16','-preset','fast','-pix_fmt','yuv420p','-movflags','+faststart',str(args.record_video)],stdin=subprocess.PIPE)
@@ -328,10 +329,10 @@ try:
     script_command=[0.,0.,0.];script_reset=False
     if not args.steps and args.headless and args.demo and policy_config.get('continuous_commands') and not policy_config.get('amp_forward_only'):
         if policy_config.get('unified_walk_run'):
-            from unified_command_suite import demo_seconds
+            from source.pmx_prototype.motion.unified_command_suite import demo_seconds
             limit=round(demo_seconds()*30)
         else:
-            from continuous_command_suite import segments
+            from source.pmx_prototype.motion.continuous_command_suite import segments
             limit=round(sum(s for _,s in segments(True,pivots=policy_config.get('demo_pivots',False)))*30)
     def choose_request(index):
         global script_command,script_reset
@@ -372,7 +373,7 @@ try:
 
     display=None
     if args.render_fps==60:
-        from anon_interpolated_display import InterpolatedDisplay
+        from source.pmx_prototype.runtime.anon_interpolated_display import InterpolatedDisplay
         display=InterpolatedDisplay(draw_interpolated)
     present_if_due=display.present_if_due if display else None
     startup_stage('first_frame')

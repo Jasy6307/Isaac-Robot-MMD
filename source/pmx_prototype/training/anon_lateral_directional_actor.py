@@ -5,8 +5,8 @@ import math
 
 import torch
 
-from anon_lateral_actor import LateralStandingCorrection
-from anon_recovery_actor import RecoveryActor
+from source.pmx_prototype.training.anon_lateral_actor import LateralStandingCorrection
+from source.pmx_prototype.training.anon_recovery_actor import RecoveryActor
 
 
 class DirectionalStandingCorrection(LateralStandingCorrection):

@@ -100,8 +100,10 @@ class InspectorCommands:
         if settings is None:
             self.notice='Random balance push requested. Press R to reset after falling.'
         else:
-            angle=settings['angle_degrees']
+            angle=settings.get('angle_degrees')
             direction='random direction' if angle is None else f'{angle:+.0f}°'
+            if (world_angle := settings.get('world_angle_degrees')) is not None:
+                direction=f'{world_angle:+.0f}° world'
             self.notice=f'Push {settings["delta_speed"]:.3f} m/s, {direction}. Press R to reset.'
 
     def consume_push(self):

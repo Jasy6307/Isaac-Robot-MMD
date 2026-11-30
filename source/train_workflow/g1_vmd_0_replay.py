@@ -241,18 +241,6 @@ def _parse_triplet_float(text: Any, name: str) -> tuple[float, float, float]:
     return float(parts[0]), float(parts[1]), float(parts[2])
 
 
-def _parse_triplet_int_clamped(text: Any, name: str, lo: int = 0, hi: int = 2) -> tuple[int, int, int]:
-    parts = [p.strip() for p in str(text or "").split(",")]
-    if len(parts) != 3:
-        raise ValueError(f"{name} 需为 x,y,z 三个整数（逗号分隔）")
-    vals = [int(v) for v in parts]
-    return (
-        max(lo, min(hi, vals[0])),
-        max(lo, min(hi, vals[1])),
-        max(lo, min(hi, vals[2])),
-    )
-
-
 class _FootIkTargetViz:
     """Render MMD foot IK targets (red) and ankle_roll_link poses (green) in USD."""
 

@@ -13,6 +13,7 @@ import yaml
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from source.train_workflow.utils.motion_feedback import KinematicMotionAnalyzer,MotionFeedback
+from source.train_workflow.utils.format.hdf5 import read_joint_channels, read_root_deltas
 
 
 class DataLoader(yaml.SafeLoader):pass
@@ -40,8 +41,8 @@ def main():
     init=cfg["scene"]["robot"]["init_state"]
     baseline=np.array([next((v for expression,v in init["joint_pos"].items() if re.fullmatch(expression,n)),0.) for n in names],dtype=np.float32)
     with h5py.File(source) as f:
-        original=f["joint_names"].asstr()[:].tolist();q=f["joint_pos_delta"][:]
-        pos=f["root_pos_delta"][:];quat=f["root_quat_delta_wxyz"][:];fps=float(f.attrs["fps"])
+        original, q, fps = read_joint_channels(f)
+        pos, quat = read_root_deltas(f)
     frame=np.minimum(np.arange(count)*fps/hz,len(q)-1);a=np.floor(frame).astype(int);b=np.minimum(a+1,len(q)-1)
     alpha=(frame-a).astype(np.float32)[:,None]
     order=[original.index(n) for n in names]

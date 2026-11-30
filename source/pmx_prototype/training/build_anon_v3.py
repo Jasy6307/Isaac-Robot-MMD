@@ -8,7 +8,7 @@ if str(_source_dir) not in _sys.path:
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 from pathlib import Path
-from reference_asset_builder import ensure_reference_asset
+from source.pmx_prototype.training.reference_asset_builder import ensure_reference_asset
 
 ROOT = PROJECT_ROOT
 

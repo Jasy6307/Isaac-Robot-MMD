@@ -11,8 +11,8 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import config_path
-from build_unified_walk_run import FIELDS
-from retarget_100style import Retarget
+from source.pmx_prototype.motion.build_unified_walk_run import FIELDS
+from source.pmx_prototype.motion.retarget_100style import Retarget
 
 
 HEAD_CLIPS = ('backward_040_final', 'run_backward')

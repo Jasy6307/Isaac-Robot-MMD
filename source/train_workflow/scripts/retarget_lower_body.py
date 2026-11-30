@@ -1,11 +1,11 @@
 """Evaluate generic lower-limb IK on an existing H5, without overwriting input."""
 from pathlib import Path
-import sys,argparse,json,shutil
+import sys,argparse,json
 ROOT=Path(__file__).resolve().parents[3];sys.path.insert(0,str(ROOT))
 import h5py,numpy as np
-from scipy.spatial.transform import Rotation
+from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion, read_joint_channels, read_root_deltas, world_root_rotation
 from source.train_workflow.utils.retarget.lower_body_ik import solve_lower_body_arrays
-from source.train_workflow.utils.motion.self_collision import playback_baseline
+from source.train_workflow.utils.playback.baseline import G1_TPOSE_ROOT_POS, G1_TPOSE_ROOT_QUAT_WXYZ, playback_baseline
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -19,19 +19,20 @@ def main():
         a.output = resolve_dance_asset(a.output)
     if a.output.exists() or a.start_frame<0 or a.frames<0:raise ValueError('Invalid output/window')
     with h5py.File(a.motion_h5) as f:
-        names=list(f['joint_names'].asstr()[:]);delta=f['joint_pos_delta'][:];fps=float(f.attrs['fps'])
-        base=f.attrs.get('record_baseline_joint_pos',playback_baseline(names,ROOT/'source/my_task/g1_replay_env_cfg.py'))
-        anchor=f.attrs.get('record_root_anchor_pos',[0.,0.,.76]);aq=f.attrs.get('record_root_anchor_quat_wxyz',[2**-.5,0,0,2**-.5])
-        pos=f['root_pos_delta'][:]+anchor;dq=f['root_quat_delta_wxyz'][:]
-        rot=(Rotation.from_quat(dq[:,[1,2,3,0]])*Rotation.from_quat(np.array(aq)[[1,2,3,0]])).as_quat()[:,[3,0,1,2]]
+        names, delta, fps = read_joint_channels(f)
+        base=playback_baseline(names, attrs=f.attrs)
+        anchor=f.attrs.get('record_root_anchor_pos', G1_TPOSE_ROOT_POS)
+        aq=f.attrs.get('record_root_anchor_quat_wxyz', G1_TPOSE_ROOT_QUAT_WXYZ)
+        root_delta, dq = read_root_deltas(f)
+        pos = root_delta + anchor
+        rot = world_root_rotation(dq, aq).as_quat()[:, [3, 0, 1, 2]]
     window=slice(a.start_frame,a.start_frame+a.frames) if a.frames else slice(None)
     if a.start_frame and not a.frames:raise ValueError('Window start requires --frames')
     result,report=solve_lower_body_arrays(delta[window],names,base,fps,a.source_animation,
         ROOT/'assets/g1_29dof_o6_hand_V3.usd',pos[window],rot[window],start_frame=a.start_frame)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     if not a.frames:
-        shutil.copyfile(a.motion_h5,a.output)
-        with h5py.File(a.output,'r+') as f:
+        with edit_hdf5_motion(a.motion_h5, a.output) as f:
             f['joint_pos_delta'][:]=result
             for k in list(f.attrs):
                 if k.startswith('collision_') or k=='without_collision_validated':del f.attrs[k]

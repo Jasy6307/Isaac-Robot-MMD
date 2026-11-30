@@ -63,12 +63,12 @@ args.enable_cameras=True
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
 import numpy as np
 import torch
 import source.my_task
 from PIL import Image,ImageDraw,ImageFont
 from isaaclab.assets import AssetBaseCfg
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.sensors import CameraCfg
 import isaaclab.sim as sim_utils
 from isaaclab_physx.renderers import IsaacRtxRendererCfg
@@ -160,7 +160,7 @@ def main():
         renderer_cfg=IsaacRtxRendererCfg(enable_scene_partitioning=False),
         spawn=sim_utils.PinholeCameraCfg(focal_length=26.,horizontal_aperture=20.955,clipping_range=(.1,30.)))
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,scene["reference"])
-    env=gym.make(scene["task"],cfg=cfg)
+    env = ManagerBasedRLEnv(cfg=cfg)
     try:
         sim=env.unwrapped.sim;robot=env.unwrapped.scene["robot"];camera=env.unwrapped.scene["validation_camera"]
         robots=[robot]+[env.unwrapped.scene[f"validation_robot_{i}"] for i in range(1,replicas)]
@@ -185,7 +185,7 @@ def main():
         output=args.output or args.poses[0].with_name("validation.mp4" if replicas==1 else "validation_seeds.mp4")
         output.parent.mkdir(parents=True,exist_ok=True)
         temporary=output.with_name(output.stem+".partial.mp4")
-        encoder_exe=str(args.ffmpeg) if args.ffmpeg else find_ffmpeg()
+        encoder_exe=find_ffmpeg(args.ffmpeg)
         if not encoder_exe:raise RuntimeError("Install imageio-ffmpeg in the recording Python environment")
         cmd=[encoder_exe,"-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{args.width}x{args.height}",
              "-r",str(video_fps),"-i","pipe:0"]

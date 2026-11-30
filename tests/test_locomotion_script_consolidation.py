@@ -23,6 +23,19 @@ from source.pmx_prototype.experiments import __main__ as experiments
 
 ARCHIVE = ROOT/'source/pmx_prototype/archive/experiments/locomotion_20261116_17'
 
+# The complete-acceptance migration (c2eb981, 020f854) changed these functions
+# after consolidation. Fingerprint their normalized source at that baseline.
+FULL_ACCEPTANCE_FUNCTIONS = {
+    ('compare_retention_strength', 'main'): '1f247900d5634f0d7ca21c234998cf4444b2c6f1192c79d6335e5a83ca38bee0',
+    ('continue_sampling_pivot', 'main'): '811c586940d87f193f1c7d2ad3aacc5959a607969e6c3d45529ccc991294f216',
+    ('limit_split_scratch', 'main'): '5b295bc5b511f34e7b2a327143758d499daca3ce9246de282d7bac8310959d28',
+    ('run_pivot_ablation_preserved', 'main'): '5dcda763b689d4b6aa011028b3020c473adc53f40d18643940a1c587bdc098ee',
+    ('run_pivot_recovery_check', 'main'): '686862fd9b59cd8823f85fb1482b2343ac56576944102fa972f78a5578a4dd6e',
+    ('run_split_scratch', 'train'): '2b6cca36aefee982e0bf8b828052e9f181f4373be72663ce43dd2be900a055ea',
+    ('run_split_scratch', 'extra_checks'): '9ea1c048c7abb4dd5829f42dff7a37372a4413f7534f41b06faf05706322be7d',
+    ('run_split_scratch', 'main'): '5144da85e2b5c90ca0bac008447d7d60ebc2808ec73791daed5f0520af8180df',
+}
+
 
 def historical_function(category, script, name, **namespace):
     tree = ast.parse((ARCHIVE/category/(script+'.py')).read_text(encoding='utf-8'))
@@ -41,7 +54,7 @@ class LocomotionConsolidationTests(unittest.TestCase):
                 self.assertIn('compat' if '/training/' in row['original'] else 'locomotion_tools',
                               (ROOT/row['original']).read_text(encoding='utf-8'))
 
-    def test_controller_main_and_acceptance_functions_preserved(self):
+    def test_controller_functions_match_their_reviewed_baseline(self):
         for row in json.loads((ARCHIVE/'catalog.json').read_text(encoding='utf-8')):
             if '/training/' not in row['original'] or row['original'].endswith('run_transition_retention.py'):
                 continue
@@ -51,7 +64,12 @@ class LocomotionConsolidationTests(unittest.TestCase):
             for node in before.body:
                 if isinstance(node, ast.FunctionDef) and node.name not in ('execute', 'read', 'write', 'launch'):
                     with self.subTest(script=row['original'], function=node.name):
-                        self.assertEqual(ast.dump(node), ast.dump(current[node.name]))
+                        actual = current[node.name]
+                        revised = FULL_ACCEPTANCE_FUNCTIONS.get((Path(row['original']).stem, node.name))
+                        if revised is None:
+                            self.assertEqual(ast.dump(node), ast.dump(actual))
+                        else:
+                            self.assertEqual(hashlib.sha256(ast.unparse(actual).encode('utf-8')).hexdigest(), revised)
 
     def test_transition_recipe_does_not_mutate_default(self):
         default = controller_module('continue_sampling_pivot')

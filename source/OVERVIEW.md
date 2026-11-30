@@ -2,7 +2,7 @@
 
 本文描述当前工作区的模块边界。使用说明见 [根 README](../README.md)，测试分层与依赖见 [TESTING.md](../TESTING.md)。
 
-第三轮脚本整理：G1 保存遥测的七个离线报告入口共用 `utils/jump_reports.py`、`jump_comparison.py`、`turn_analysis.py`，由 `scripts/g1_diagnostics.py` 分类调用；三种旧腿部处理由两个 legacy 模块实现。PMX 预览共用 `tools/dance_preview.py`，睦的 USD 缓存检查共用 `diagnostics/character_cache.py`。15 个旧入口保留为薄壳，整理前源码集中保存为 [压缩快照](archive/script_round3_20261117/README.md)。
+G1 的七个离线报告入口共用 `utils/jump_reports.py`、`jump_comparison.py` 和 `turn_analysis.py`，由 `scripts/g1_diagnostics.py` 分类调用。三种旧腿部处理由两个 legacy 模块实现。PMX 预览共用 `tools/dance_preview.py`，睦的三项 USD 缓存检查由 `diagnostics/character_cache.py` 提供。回归测试使用整理前 15 个脚本的 [压缩快照](archive/script_round3_20261117/README.md)。
 
 PMX 实验编排统一在 [experiments](pmx_prototype/experiments/README.md)，低速、转向与验收诊断统一在 [diagnostics](pmx_prototype/diagnostics/README.md)。前者保留历史预算/恢复检查，后者按七类组织并分离历史输入与新结果；训练环境、采样与验收核心不随编排迁移。运行中的 balanced 控制器及 tracking probe 暂留原位置。
 
@@ -40,7 +40,7 @@ flowchart LR
 | 角色舞蹈预览 | [preview_dance.py](pmx_prototype/tools/preview_dance.py)、[physx_dance.py](pmx_prototype/physx_dance.py) | [已验收回放](pmx_prototype/PLAYBACK.md) |
 | PMX 录像 | [record_physx_video.py](pmx_prototype/record_physx_video.py)、[record_cached_secondary.py](pmx_prototype/record_cached_secondary.py) | [PMX 总览](pmx_prototype/README.md) |
 | 角色策略训练与播放 | [train_anon_locomotion.py](pmx_prototype/train_anon_locomotion.py)、[play_anon_policy.py](pmx_prototype/play_anon_policy.py)、[inspect_anon_policy.py](pmx_prototype/inspect_anon_policy.py) | [角色运动训练](pmx_prototype/ANON_LOCOMOTION.md) |
-| 分类工具发现 | [pmx.py](pmx_prototype/pmx.py) 的 `list` 子命令 | [分类配置](pmx_prototype/configs/README.md) |
+| 分类工具发现 | [sim_main.py](../sim_main.py) 的 `--help` 和各工具组的 `--help` | [分类配置](pmx_prototype/configs/README.md) |
 | 测试与冒烟验证 | [run_tests.py](../run_tests.py) | [测试指南](../TESTING.md) |
 | 修复脚底 IK、固定根避碰平滑 | [g1_ground_motion.py](train_workflow/scripts/g1_ground_motion.py) | [正式模块与回归范围](train_workflow/utils/grounding/README.md) |
 | G1 / Anon 多列比较与片段录像 | [play_g1_anon_comparison.py](pmx_prototype/play_g1_anon_comparison.py) | `--preset standard/girls-full/girls-segment`，共享运行时支持 2–5 列 |
@@ -75,7 +75,7 @@ PMX 分类迁移通过 `source_layout.py`、`module_locations.json` 和包搜索
 
 - **初始化顺序**：Isaac 入口先创建 `AppLauncher` / `SimulationApp`，再导入需要 Kit 的 `omni`、`pxr` 或仿真模块。不要通过导入入口脚本来获取其函数或参数。
 - **四元数**：CSV 的 `quat_x/y/z/w` 列为 XYZW；读取后的骨字典 `quat_wxyz` 与 H5 的 `root_quat_delta_wxyz` 为 WXYZ；当前 Lab 3 仿真状态接口使用 XYZW，由 `sim_compat.py` 和边界写入代码转换。不能对所有文件格式或 USD 类型一概套用同一顺序。
-- **外观默认**：[runtime/appearance_defaults.py](pmx_prototype/runtime/appearance_defaults.py) 保存已认可的 `mmd-toon` 参数；实现见 `character_appearance.py`、`bangs_shadow.py` 与 `mmd_cel.mdl`。新入口应复用共享设置，地面保持场景原版。
+- **外观默认**由 [runtime/appearance_defaults.py](pmx_prototype/runtime/appearance_defaults.py) 保存共享的 `mmd-toon` 参数，实现见 `character_appearance.py`、`bangs_shadow.py` 与 `cel_studio.mdl`。新入口复用共享设置，地面沿用场景原版材质。
 - **物理与配置**：共享物理默认在 `configs/physics/secondary_default.json`；旧配置路径由 `config_path()` 兼容，自定义已有文件优先。历史版本保留原因见配置目录与 archive 说明。
 - **诊断与测试**：`check_*` / `validate_*` 不自动等同于单元测试，部分会启动仿真、读取本地资产或生成录像；统一入口只运行显式登记的项目。
 

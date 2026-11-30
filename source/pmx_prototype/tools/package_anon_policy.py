@@ -12,7 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-from source_bundle import copy_sources
+from source.pmx_prototype.source_bundle import copy_sources
 
 HERE=SOURCE_DIR
 ROOT=HERE.parents[1]

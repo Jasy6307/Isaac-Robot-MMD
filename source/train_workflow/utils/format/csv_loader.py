@@ -1454,34 +1454,6 @@ def _apply_knee_hinge_projection(
     _write_bone_quat_xyzw(frame_data, hip_bone, _quat_multiply(q_hip, q_s_applied))
 
 
-def _apply_elbow_hinge_projection(
-    frame_data: dict[str, dict],
-    side: str,
-    mapping: dict[str, AxisMapEntry],
-) -> None:
-    """肘仅保留铰链 twist（pitch），移除 roll/yaw 的肩部补偿链路。"""
-    side_cfg = {
-        "left": ("left_elbow_joint", "左腕", "左ひじ"),
-        "right": ("right_elbow_joint", "右腕", "右ひじ"),
-    }
-    cfg = side_cfg.get(side)
-    if cfg is None:
-        return
-    elbow_joint, arm_bone, elbow_bone = cfg
-    elbow_map = mapping.get(elbow_joint)
-    if elbow_map is None:
-        return
-    _, axis, _scale = elbow_map
-    q_elbow = _read_bone_quat_xyzw(frame_data, elbow_bone)
-    if q_elbow is None:
-        return
-
-    _q_swing, q_twist = _swing_twist_decompose_xyzw(q_elbow, axis)
-    # elbow 仅保留其铰链 twist（pitch），避免把 roll/yaw 继续留在 elbow。
-    q_elbow_new = _quat_normalize(q_twist)
-    _write_bone_quat_xyzw(frame_data, elbow_bone, q_elbow_new)
-
-
 def get_g1_angle_from_frame(joint_name: str, frame_data: dict[str, dict]) -> float | None:
     """
     从帧数据中获取指定 G1 关节的目标角度偏移（弧度）。

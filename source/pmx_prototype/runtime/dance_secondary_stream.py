@@ -4,7 +4,7 @@ import subprocess,sys,time,threading,queue
 _source_dir=str(Path(__file__).resolve().parents[1])
 if _source_dir not in sys.path:sys.path.insert(0,_source_dir)
 from source_layout import PROJECT_ROOT,resolve_source
-from anon_policy_transport import PolicyServer
+from source.pmx_prototype.training.anon_policy_transport import PolicyServer
 
 
 class DanceSecondaryStream:
@@ -61,7 +61,7 @@ class DanceSecondaryStream:
         return state
 
     def start_interpolation(self,state):
-        from dance_pose_interpolation import PoseInterpolator
+        from source.pmx_prototype.runtime.dance_pose_interpolation import PoseInterpolator
         self.interpolator=PoseInterpolator(state,time.perf_counter())
         self.interpolation_queue=queue.Queue(maxsize=1)
         self.interpolation_stop=threading.Event()
@@ -117,7 +117,7 @@ class DanceSecondaryStream:
             self.interpolation_error=error
 
     def next_interpolated(self,reset=False):
-        from dance_pose_interpolation import PoseInterpolator
+        from source.pmx_prototype.runtime.dance_pose_interpolation import PoseInterpolator
         if reset:
             self.interpolation_reset_waiting=True
             self.interpolation_reset.set()

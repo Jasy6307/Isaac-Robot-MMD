@@ -128,7 +128,7 @@ def ensure_reference_asset(root, version, mass_profile=None):
 
     import numpy as np
     from pxr import Usd, UsdGeom, UsdPhysics
-    from physical_character import build, SkinBridge
+    from source.pmx_prototype.runtime.physical_character import build, SkinBridge
 
     stage = Usd.Stage.CreateNew(str(out / 'rig.usda'))
     options = dict(articulated_neck=True)

@@ -114,18 +114,15 @@ TOOL_GROUPS = {
         "validate_pivot_training",
         "verify_articulated_model",
     )),
-    "pmx-tools": ("PMX 资产准备、录像、蒸馏、打包和数据下载", PMX, (
+    "pmx-tools": ("PMX 资产准备、录像、打包和数据下载", PMX, (
         "prepare_mutsumi_physx",
         "record_anon_locomotion",
         "record_cached_secondary",
         "record_g1_anon_comparison",
         "record_mutsumi_references",
-        "tools/collect_unified_teachers",
         "tools/compare_locomotion_video",
-        "tools/distill_unified_actor",
         "tools/download_100style",
         "tools/package_anon_policy",
-        "tools/package_unified_walk_run",
         "tools/record_look_comparison",
         "training/build_anon_v4",
     )),
@@ -167,9 +164,14 @@ def build_parser():
     return parser
 
 
+def registered_tools(mode):
+    _, directory, names = TOOL_GROUPS[mode]
+    return {Path(name).name: directory / (name + ".py") for name in names}
+
+
 def select_tool(mode, arguments):
-    description, directory, registered = TOOL_GROUPS[mode]
-    tools = {Path(name).name: directory / (name + ".py") for name in registered}
+    description = TOOL_GROUPS[mode][0]
+    tools = registered_tools(mode)
     parser = argparse.ArgumentParser(
         prog=f"{Path(sys.argv[0]).name} --mode {mode}",
         description=description,

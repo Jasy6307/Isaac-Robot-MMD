@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -16,7 +15,9 @@ import h5py
 import numpy as np
 import torch
 
-from source.train_workflow.utils.motion.self_collision import G1CollisionModel, playback_baseline, repair_poses
+from source.train_workflow.utils.motion.self_collision import G1CollisionModel, repair_poses
+from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion, read_joint_channels
+from source.train_workflow.utils.playback.baseline import playback_baseline
 
 
 def main():
@@ -46,18 +47,17 @@ def main():
     torch.set_num_threads(args.threads)
     source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     with h5py.File(source, "r") as stream:
-        names = list(stream["joint_names"].asstr()[:])
-        delta = stream["joint_pos_delta"][:]
-        fps = float(stream.attrs["fps"])
+        names, delta, fps = read_joint_channels(stream)
     if len(delta) < 3 or not np.isfinite(delta).all():
         raise ValueError("At least 3 finite reference frames are required")
-    baseline = playback_baseline(names, ROOT / "source/my_task/g1_replay_env_cfg.py")
+    baseline = playback_baseline(names)
     initial_pose = None
     if args.initial_h5:
         with h5py.File(args.initial_h5, "r") as stream:
-            if list(stream["joint_names"].asstr()[:]) != names or float(stream.attrs["fps"]) != fps:
+            initial_names, initial_delta, initial_fps = read_joint_channels(stream)
+            if initial_names != names or initial_fps != fps:
                 parser.error("Initial H5 joint order and FPS must match input")
-            initial_pose = stream["joint_pos_delta"][:] + baseline
+            initial_pose = initial_delta + baseline
     print(f"[REPAIR] Reading G1 USD geometry; frames={len(delta)}, device={args.device}", flush=True)
     model = G1CollisionModel(ROOT / "assets/g1_29dof_o6_hand_V3.usd", names, args.device)
     print(f"[REPAIR] Model ready: {len(model.shapes)} envelopes, {len(model.pairs)} body pairs", flush=True)
@@ -67,9 +67,7 @@ def main():
         raise ValueError("Non-finite corrected poses; refusing to export")
     # Clone all datasets and attributes, preserving debug data, root motion,
     # hand angles, frame indexing and the original schema.
-    output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, output)
-    with h5py.File(output, "r+") as stream:
+    with edit_hdf5_motion(source, output) as stream:
         stream["joint_pos_delta"][:] = new_delta
         stream.attrs["self_collision_repair"] = "usd_capsule_box_v1"
         stream.attrs["repair_source_h5"] = str(source)

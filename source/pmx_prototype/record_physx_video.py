@@ -4,18 +4,17 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source, config_path
 from pathlib import Path
 import argparse
 import json
-import os
-import subprocess
 import sys
 import hashlib
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-from source.pmx_prototype.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES,resolve_appearance_args
-from source.pmx_prototype.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
+from source.pmx_prototype.runtime.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES,resolve_appearance_args
+from source.pmx_prototype.runtime.ffmpeg_video_writer import FFmpegVideoWriter
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--usd',type=Path,required=True)
-parser.add_argument('--pmx',type=Path,default=ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+parser.add_argument('--pmx',type=Path,default=ROOT/'media/anon/Anon Chihaya.pmx')
 parser.add_argument('--output',type=Path,required=True)
 parser.add_argument('--audio',type=Path)
 parser.add_argument('--ffmpeg',required=True)
@@ -61,12 +60,11 @@ import omni.kit.app
 from pxr import Gf,Usd,UsdGeom,UsdLux,UsdSkel,UsdShade,Vt
 from isaacsim.core.utils.viewports import set_camera_view
 from omni.kit.viewport.utility import get_active_viewport
-from physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
 from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
 
-physics=encoder=log=None
+physics=encoder=None
 exit_code=1
-temporary=args.output.with_name(args.output.stem+'.partial.mp4')
 try:
     omni.kit.app.get_app().get_extension_manager().set_extension_enabled_immediate('omni.physx.tensors',True)
     motion=BodyMotion(args.usd,args.pmx,secondary_profile=args.secondary_profile)
@@ -109,7 +107,7 @@ try:
     floor.CreatePointsAttr([(-12,-12,-.025),(12,-12,-.025),(12,12,-.025),(-12,12,-.025)])
     floor.CreateFaceVertexCountsAttr([4]);floor.CreateFaceVertexIndicesAttr([0,1,2,3]);floor.CreateSubdivisionSchemeAttr('none')
     floor.CreateDisplayColorAttr([(.25,.28,.33)])
-    from character_appearance import DefaultCharacterLook, apply_bright_character_look
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook, apply_bright_character_look
     bangs_shadow=None
     if args.look==DEFAULT_LOOK:
         appearance = DefaultCharacterLook(
@@ -132,12 +130,8 @@ try:
     for _ in range(20):app.update()
     physics.start(ctx.get_stage_id())
     for _ in range(60):app.update()
-    log=args.output.with_suffix('.encoder.log').open('wb')
-    command=[args.ffmpeg,'-y','-hide_banner','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r','30','-i','pipe:0']
-    if args.audio:
-        command+=['-i',str(args.audio.resolve()),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','192k','-af','volume=0.25,apad']
-    command+=['-c:v','libx264','-crf','18','-preset','fast','-pix_fmt','yuv420p','-t',str(count/30),'-movflags','+faststart',str(temporary)]
-    encoder=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=log,stderr=log)
+    encoder=FFmpegVideoWriter(args.ffmpeg, args.output, args.output.with_suffix('.encoder.log'),
+                              size=(W,H), fps=30, frames=count, audio=args.audio, output_suffix='.mp4')
     group_counts={name:int(np.sum(motion.system['groups'][physics.dynamic_order]==group)) for name,group in [('hair',14),('skirt',8)]}
     movement={name:0. for name in group_counts}
     trajectory_hash=hashlib.sha256()
@@ -210,13 +204,10 @@ try:
         for name,group in [('hair',14),('skirt',8)]:
             movement[name]=max(movement[name],float(delta[motion.system['groups'][physics.dynamic_order]==group].max()))
         if i in {0,60,150,270,312,360,count-1}:Image.fromarray(rgb).save(args.output.with_name(args.output.stem+f'_{i:04d}.jpg'),quality=95)
-        encoder.stdin.write(np.ascontiguousarray(rgb).tobytes())
+        encoder.write(rgb)
         if i%60==0:print('PHYSX_RECORD_FRAME',i,count,'steps',physics.steps,'max_motion_m',movement,flush=True)
-    encoder.stdin.close()
-    if encoder.wait()!=0:raise RuntimeError('Encoder failed')
-    encoder=None;log.close()
     if any(v<=0 for v in movement.values()):raise RuntimeError('Missing hair/skirt dynamics')
-    os.replace(temporary,args.output)
+    encoder.finish()
     if args.save_poses:
         args.save_poses.parent.mkdir(parents=True,exist_ok=True)
         np.savez_compressed(args.save_poses,p=np.asarray(saved_p),q=np.asarray(saved_q),
@@ -251,9 +242,8 @@ finally:
     # Avoid the normal profiler/framework teardown, which can hang after Kit
     # prints "Simulation App Shutting Down" on this Windows renderer path.
     for resource,cleanup in (
-        (encoder,lambda: (encoder.kill(),encoder.wait())),
+        (encoder,lambda: encoder.close()),
         (physics,lambda: physics.close()),
-        (log,lambda: log.close()),
     ):
         if resource is not None:
             try:

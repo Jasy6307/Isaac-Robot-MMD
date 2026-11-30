@@ -30,8 +30,11 @@ def velocity_at_offset(velocity,rotation,offset):
     return torch.cat([velocity[...,:3]+torch.cross(velocity[...,3:],world,dim=-1),velocity[...,3:]],-1)
 
 
-def prepare(motion):
+def prepare(motion, *, right_walk_phase_advance_cycles=0.):
     if len(motion.clip_names)!=15:raise ValueError('Unified reference needs the 15-clip walk/run bank')
+    advance = float(right_walk_phase_advance_cycles)
+    if not np.isfinite(advance):
+        raise ValueError('The right walking phase advance must be finite')
     motion.gait_cycles=torch.tensor(motion.metadata_cycles,device=motion.commands.device,dtype=torch.float32)
     phases=np.arange(256)/256
     contacts=motion.data['contacts'].cpu().numpy()
@@ -44,6 +47,9 @@ def prepare(motion):
             sample=np.stack([np.interp(x,np.arange(motion.count+1),np.r_[contacts[c,:,k],contacts[c,0,k]]) for k in range(2)],-1)
             errors.append(np.mean((sample-reference)**2))
         offsets.append(float(np.argmin(errors))/128)
+    if advance:
+        # Clip 6 is the right walking reference used in the mixed walk/run gait.
+        offsets[6] = (offsets[6] + advance) % 1.
     motion.gait_offsets=torch.tensor(offsets,device=motion.commands.device,dtype=torch.float32)
     return offsets
 
@@ -300,7 +306,7 @@ def sample_commands(env,ids,on_reset=False):
     if transition_hold is not None:
         env.unified_command_hold[ids[transition_hold]]=float(cfg.get('unified_transition_hold_seconds',5.))+torch.rand(int(transition_hold.sum()),device=device)*float(cfg.get('unified_transition_hold_jitter_seconds',1.))
     if not env.evaluation:
-        from low_speed_commands import apply_low_speed_pools, apply_pivot_stop_pool, apply_standing_resets
+        from source.pmx_prototype.training.low_speed_commands import apply_low_speed_pools, apply_pivot_stop_pool, apply_standing_resets
         apply_low_speed_pools(env,ids,on_reset)
         if pivot_stop_enabled:
             apply_pivot_stop_pool(env, ids, previous_yaw, on_reset)
@@ -317,5 +323,5 @@ def sample_commands(env,ids,on_reset=False):
         scale=torch.where(capped,speed_cap/speed.clamp_min(speed_cap),1.)
         env.commands[ids,:2]=planar*scale[:,None]
     if on_reset:
-        from command_plan import limit_yaw_command
+        from source.pmx_prototype.training.command_plan import limit_yaw_command
         env.continuous_ref_commands[ids]=limit_yaw_command(env.commands[ids],cfg)

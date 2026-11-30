@@ -33,7 +33,7 @@ from source.train_workflow.utils.ik.mmd_fk import (
     FOOT_IK_VIZ_RIGHT_REF_ORIGIN_M,
     FootIkVizConfig,
 )
-from source.train_workflow.utils.format.hdf5 import Hdf5Motion, write_hdf5_motion
+from source.train_workflow.utils.format.hdf5 import Hdf5Motion, edit_hdf5_motion
 from source.train_workflow.utils.motion.loader import load_motion, z_editted_sibling_path
 from source.train_workflow.utils.playback.targets import (
     MotionRootTrackState,
@@ -363,48 +363,33 @@ def _write_csv_with_per_frame_root_pos_y_offset(
     return changed, float(min_delta), float(max_delta)
 
 
-def _clone_hdf5_motion(motion: Hdf5Motion) -> Hdf5Motion:
-    return Hdf5Motion(
-        frames=np.asarray(motion.frames, dtype=np.int32).copy(),
-        joint_names=[str(n) for n in motion.joint_names],
-        joint_pos_delta=np.asarray(motion.joint_pos_delta, dtype=np.float32).copy(),
-        root_pos_delta=np.asarray(motion.root_pos_delta, dtype=np.float32).copy(),
-        root_quat_delta_wxyz=np.asarray(motion.root_quat_delta_wxyz, dtype=np.float32).copy(),
-        root_valid=np.asarray(motion.root_valid, dtype=np.bool_).copy(),
-        root_rot_bone=[str(v) for v in motion.root_rot_bone],
-        root_rpy_deg=np.asarray(motion.root_rpy_deg, dtype=np.float32).copy(),
-        source_csv=str(motion.source_csv),
-        fps=float(motion.fps),
-        knee_hinge_projection=bool(motion.knee_hinge_projection),
-        root_quat_rpy_scale=tuple(float(v) for v in motion.root_quat_rpy_scale),
-        root_quat_rpy_axis_idx=tuple(int(v) for v in motion.root_quat_rpy_axis_idx),
-        mmd_center_to_root_offset_local_xyz=tuple(float(v) for v in motion.mmd_center_to_root_offset_local_xyz),
-        groove_pos_to_world=float(motion.groove_pos_to_world),
-    )
-
-
 def _write_hdf5_with_root_z_offsets(
+    input_h5: str,
     output_h5: str,
     source_motion: Hdf5Motion,
     sampled_frames: list[int],
     sampled_z_deltas_world: list[float],
 ) -> tuple[int, float, float]:
-    out_motion = _clone_hdf5_motion(source_motion)
-    if out_motion.frames.size <= 0:
+    if source_motion.frames.size <= 0:
         raise RuntimeError("HDF5 motion is empty; cannot write compensation.")
 
     changed = 0
     min_delta = float("inf")
     max_delta = float("-inf")
-    for i, fr in enumerate(out_motion.frames.tolist()):
+    z = source_motion.root_pos_delta[:, 2].copy()
+    for i, fr in enumerate(source_motion.frames.tolist()):
         dz = _interp_delta_by_frame(int(fr), sampled_frames, sampled_z_deltas_world)
-        out_motion.root_pos_delta[i, 2] = float(out_motion.root_pos_delta[i, 2] + dz)
+        z[i] = float(z[i] + dz)
         changed += 1
         if dz < min_delta:
             min_delta = dz
         if dz > max_delta:
             max_delta = dz
-    write_hdf5_motion(output_h5, out_motion)
+    with edit_hdf5_motion(input_h5, output_h5, overwrite=True) as stream:
+        stream["root_pos_delta"][:, 2] = z
+        for key in list(stream.attrs):
+            if key.startswith(("collision_", "grounding_")) or key in ("without_collision_validated", "arm_motion_validated"):
+                del stream.attrs[key]
     return changed, float(min_delta), float(max_delta)
 
 
@@ -655,6 +640,7 @@ def generate_z_editted_motion(
         print(f"[INFO] Wrote compensated CSV: {output_path} ({changed_rows} rows)")
     else:
         changed_rows, _wmin, _wmax = _write_hdf5_with_root_z_offsets(
+            input_motion_path,
             output_path,
             h5_motion,
             sampled_frames,

@@ -12,6 +12,7 @@ from source.train_workflow.utils.motion.sync import get_default_compile_joint_na
 from source.train_workflow.utils.format.hdf5 import (
     HDF5_DEFAULT_FPS,
     Hdf5Motion,
+    world_root_rotation,
     write_hdf5_motion,
 )
 from source.train_workflow.utils.math.trans_util import quat_inv, quat_mul, quat_normalize
@@ -236,13 +237,10 @@ class PlaybackH5Recorder:
             report['export_mode'] = 'direct-in-memory'
         if lower_body_source_animation:
             from pathlib import Path
-            from scipy.spatial.transform import Rotation
             from source.train_workflow.utils.retarget.lower_body_ik import solve_lower_body_arrays
             robot_usd = Path(__file__).resolve().parents[4] / 'assets/g1_29dof_o6_hand_V3.usd'
             root_pos = motion.root_pos_delta + np.asarray(self.root_anchor_pos)
-            dq = motion.root_quat_delta_wxyz[:, [1,2,3,0]]
-            aq = np.asarray(self.root_anchor_quat_wxyz)[[1,2,3,0]]
-            root_q = (Rotation.from_quat(dq)*Rotation.from_quat(aq)).as_quat()[:,[3,0,1,2]]
+            root_q = world_root_rotation(motion.root_quat_delta_wxyz, self.root_anchor_quat_wxyz).as_quat()[:, [3, 0, 1, 2]]
             motion.joint_pos_delta, lower_report = solve_lower_body_arrays(
                 motion.joint_pos_delta, motion.joint_names, baseline, motion.fps,
                 lower_body_source_animation, robot_usd, root_pos, root_q)
@@ -254,26 +252,23 @@ class PlaybackH5Recorder:
             absolute,joint_report = constrain_joint_positions(
                 motion.joint_pos_delta+baseline,motion.joint_names,motion.fps,robot_usd)
             motion.joint_pos_delta = (absolute-baseline).astype(np.float32)
-        # No H5 exists until the complete upper-body solve has succeeded.
-        out = write_hdf5_motion(out, motion)
-        import h5py
-        with h5py.File(out, "r+") as stream:
-            stream.attrs['retarget_mode'] = retarget_mode
-            stream.attrs["record_baseline_joint_pos"] = baseline
-            stream.attrs["record_root_anchor_quat_wxyz"] = self.root_anchor_quat_wxyz
-            stream.attrs["record_root_anchor_pos"] = self.root_anchor_pos
-            if report:
-                stream.attrs['upper_body_retarget_method'] = report['method']
-                stream.attrs['upper_body_source_animation'] = str(upper_body_source_animation)
-                stream.attrs['upper_body_export_mode'] = 'direct-in-memory'
-            if lower_report:
-                stream.attrs['lower_body_retarget_method'] = lower_report['method']
-                stream.attrs['lower_body_source_animation'] = str(lower_body_source_animation)
-                stream.attrs['lower_body_export_mode'] = 'direct-in-memory'
-                stream.attrs['source_leg_mode'] = lower_report.get('source_leg_mode',source_leg_mode)
-            if joint_report:
-                stream.attrs['all_joint_constraints_validated'] = joint_report['after']['passed']
-                stream.attrs['mimic_constraints_validated'] = True
+        attributes = dict(
+            retarget_mode=retarget_mode, record_baseline_joint_pos=baseline,
+            record_root_anchor_quat_wxyz=self.root_anchor_quat_wxyz, record_root_anchor_pos=self.root_anchor_pos,
+        )
+        if report:
+            attributes.update(upper_body_retarget_method=report['method'],
+                              upper_body_source_animation=str(upper_body_source_animation),
+                              upper_body_export_mode='direct-in-memory')
+        if lower_report:
+            attributes.update(lower_body_retarget_method=lower_report['method'],
+                              lower_body_source_animation=str(lower_body_source_animation),
+                              lower_body_export_mode='direct-in-memory',
+                              source_leg_mode=lower_report.get('source_leg_mode',source_leg_mode))
+        if joint_report:
+            attributes.update(all_joint_constraints_validated=joint_report['after']['passed'],
+                              mimic_constraints_validated=True)
+        out = write_hdf5_motion(out, motion, attributes=attributes)
         if report:
             import json
             from pathlib import Path

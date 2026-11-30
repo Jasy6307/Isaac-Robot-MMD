@@ -9,20 +9,17 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
-import shutil
-import tempfile
 
 import h5py
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from scipy.spatial.transform import Rotation
 import torch
 
-from .self_collision import G1CollisionModel, playback_baseline, repair_poses
+from ..format.hdf5 import edit_hdf5_motion, read_joint_channels, read_root_deltas, world_root_rotation
+from ..playback.baseline import G1_TPOSE_ROOT_POS, LEGACY_H5_ROOT_QUAT_WXYZ, playback_baseline
+from .self_collision import G1CollisionModel, repair_poses
 
-ROOT = Path(__file__).resolve().parents[4]
 FEET = ("left_ankle_roll_link", "right_ankle_roll_link")
 
 
@@ -198,14 +195,13 @@ def repair_reference_h5(source, output, robot_usd, progress=None, iterations=600
             progress(stage, float(fraction), detail)
     source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     with h5py.File(source) as f:
-        names = list(f["joint_names"].asstr()[:])
-        delta = f["joint_pos_delta"][:]
+        names, delta, fps = read_joint_channels(f)
         frames = f["frames"][:]
-        fps = float(f.attrs["fps"])
-        baseline = np.asarray(f.attrs.get("record_baseline_joint_pos", playback_baseline(names, ROOT/"source/my_task/g1_replay_env_cfg.py")), dtype=np.float32)
-        anchor = np.asarray(f.attrs.get("record_root_anchor_quat_wxyz", [.70710678, 0, 0, .70710678]))
-        anchor_pos = np.asarray(f.attrs.get("record_root_anchor_pos", [0.,0.,.76]))
-        root_quat, root_pos, root_valid = f["root_quat_delta_wxyz"][:], f["root_pos_delta"][:], f["root_valid"][:].astype(bool)
+        baseline = np.asarray(playback_baseline(names, attrs=f.attrs), dtype=np.float32)
+        anchor = np.asarray(f.attrs.get("record_root_anchor_quat_wxyz", LEGACY_H5_ROOT_QUAT_WXYZ))
+        anchor_pos = np.asarray(f.attrs.get("record_root_anchor_pos", G1_TPOSE_ROOT_POS))
+        root_pos, root_quat = read_root_deltas(f)
+        root_valid = f["root_valid"][:].astype(bool)
     if delta.ndim != 2 or len(delta) < 1 or delta.shape[1] != len(names) or len(set(names)) != len(names) or baseline.shape != (len(names),) or not np.isfinite(delta).all() or not np.isfinite(baseline).all() or not np.isfinite(fps) or fps <= 0:
         raise ValueError("Invalid recorded reference trajectory")
     if frames.shape != (len(delta),) or root_quat.shape != (len(delta), 4) or root_pos.shape != (len(delta), 3) or root_valid.shape != (len(delta),) or anchor.shape != (4,):
@@ -305,7 +301,7 @@ def repair_reference_h5(source, output, robot_usd, progress=None, iterations=600
         if not root_valid[i]:
             root_quat[i] = root_quat[i-1] if i else [1, 0, 0, 0]
             root_pos[i] = root_pos[i-1] if i else [0, 0, 0]
-    rotation = (Rotation.from_quat(root_quat[:, [1, 2, 3, 0]])*Rotation.from_quat(anchor[[1, 2, 3, 0]])).as_matrix()
+    rotation = world_root_rotation(root_quat, anchor).as_matrix()
     for index, (lo, hi) in enumerate(patch_windows):
         first, last = max(0, lo-padding), min(len(raw), hi+padding)
         if last-first < 3:
@@ -352,33 +348,16 @@ def repair_reference_h5(source, output, robot_usd, progress=None, iterations=600
         raise RuntimeError(f"Reference did not pass collision/spike/arm-motion validation. See {report_path}")
     if not np.isfinite(result).all() or hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
         raise RuntimeError("Non-finite result or source changed during repair")
-    fd, temporary = tempfile.mkstemp(prefix=".collision-", suffix=".h5", dir=output.parent)
-    os.close(fd)
-    reserved = False
-    try:
-        shutil.copy2(source, temporary)
-        with h5py.File(temporary, "r+") as f:
-            f["joint_pos_delta"][:] = result
-            f.attrs["without_collision_validated"] = True
-            f.attrs["collision_validation"] = report["validation"]
-            f.attrs["collision_reference_source_sha256"] = source_hash
-            f.attrs['all_joint_constraints_validated']=joint_report['after']['passed']
-            f.attrs['mimic_constraints_validated']=True
-            f.attrs['collision_hand_geometry_mode']=model.hand_geometry_mode
-            f.attrs['arm_motion_validated']=bool(arm_after and arm_after['passed'])
-            if gesture_report:
-                f.attrs['collision_gesture_preservation_method'] = gesture_report['method']
-                f.attrs['collision_hand_geometry_mode']=gesture_report.get('hand_geometry_mode',model.hand_geometry_mode)
-        # Exclusive reservation protects existing outputs; replace is atomic.
-        with output.open("xb"):
-            pass
-        reserved = True
-        os.replace(temporary, output)
-        reserved = False
-    finally:
-        if reserved:
-            output.unlink(missing_ok=True)
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    with edit_hdf5_motion(source, output) as f:
+        f["joint_pos_delta"][:] = result
+        f.attrs.update(
+            without_collision_validated=True, collision_validation=report["validation"],
+            collision_reference_source_sha256=source_hash, all_joint_constraints_validated=joint_report['after']['passed'],
+            mimic_constraints_validated=True, collision_hand_geometry_mode=model.hand_geometry_mode,
+            arm_motion_validated=bool(arm_after and arm_after['passed']),
+        )
+        if gesture_report:
+            f.attrs['collision_gesture_preservation_method'] = gesture_report['method']
+            f.attrs['collision_hand_geometry_mode'] = gesture_report.get('hand_geometry_mode', model.hand_geometry_mode)
     notify("done", 1, f"Saved {output.name}")
     return report

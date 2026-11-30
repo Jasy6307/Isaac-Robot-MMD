@@ -20,7 +20,7 @@ from anon_lateral_actor import LateralRecoveryActor
 from training.push_pipeline.campaign import checkpoint_inputs, digest, read, write
 
 
-def demos(folder, source, joints):
+def demos(folder, source, joints, last_frame=25):
     report = read(folder / 'report.json')
     data = folder / 'steps.npz'
     if report['source_sha256'] != digest(source) or report['dataset_sha256'] != digest(data):
@@ -29,7 +29,7 @@ def demos(folder, source, joints):
     with np.load(data) as archive:
         if not np.array_equal(archive['lower'], joints):
             raise ValueError('Waist and leg joints differ from the frozen policy')
-        take = archive['corrected'] & (archive['frames'] <= 25)
+        take = archive['corrected'] & (archive['frames'] <= last_frame)
         positive = archive['observations'][take]
         reference = archive['reference'][take]
         action_delta = archive['actions'][take] - reference
@@ -70,9 +70,11 @@ def fit():
     cfg = copy.deepcopy(agent['actor'])
     del cfg['class_name']
     joints = np.sort(cfg['recovery']['joint_indices'])
-    train = [demos(path, source, joints) for path in args.fit]
+    balanced = cfg['recovery'].get('standing_only',False)
+    last_frame = 45 if balanced else 25
+    train = [demos(path, source, joints, last_frame) for path in args.fit]
     raw, original_actions, delta, side = (torch.cat(items) for items in zip(*train))
-    holdout, holdout_base, holdout_delta, _ = demos(args.holdout, source, joints)
+    holdout, holdout_base, holdout_delta, _ = demos(args.holdout, source, joints, last_frame)
     safe, safe_actions = retention(args.retention, source)
     if len(raw) < 250 or len(holdout) < 100 or len(safe) < 800:
         raise ValueError('Too few physical trajectories or retained action samples')
@@ -133,7 +135,7 @@ def fit():
 
     seed = package('seed', frozen) if args.lateral_gate else None
     opt = torch.optim.AdamW(actor.correction.residual.parameters(), lr=8e-5, weight_decay=.001)
-    weaker = (~side).nonzero().flatten()
+    weaker = (~side).nonzero().flatten() if not balanced else torch.empty(0,dtype=torch.long)
     for _ in range(390):
         sample = torch.randint(len(raw), (128,), generator=rng)
         if len(weaker):

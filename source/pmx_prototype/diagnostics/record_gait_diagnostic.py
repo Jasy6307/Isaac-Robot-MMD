@@ -10,12 +10,12 @@ _source_dir = _Path(__file__).resolve().parents[1]
 if str(_source_dir) not in _sys.path:
     _sys.path.insert(0, str(_source_dir))
 from source_layout import PROJECT_ROOT, resolve_source, config_path
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 import argparse
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import hashlib
@@ -23,10 +23,10 @@ import time
 
 ROOT=PROJECT_ROOT
 sys.path.insert(0,str(ROOT))
-from diagnostics.anon_acceptance_video import (
+from source.pmx_prototype.diagnostics.anon_acceptance_video import (
     FULL_VIDEO_NAME, PREVIEW_VIDEO_NAME, acceptance_shots, full_acceptance_chapters,
 )
-from source.pmx_prototype.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--rollout',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
@@ -62,8 +62,8 @@ from scipy.spatial.transform import Rotation
 import omni.usd
 from pxr import Gf,UsdGeom,UsdLux,UsdSkel,Vt
 from omni.kit.viewport.utility import get_active_viewport
-from physx_secondary import BodyMotion,PhysxSecondary
-from character_appearance import DefaultCharacterLook
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
 from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
 
 class ReplayMotion(BodyMotion):
@@ -330,7 +330,7 @@ try:
     count=len(poses) if report else min(len(poses),round(args.seconds*30))
     poses=poses[:count]
     poses[:,:,:2]-=poses[0,pelvis,:2].copy()
-    motion=ReplayMotion(ROOT/'output/pmx_prototype/character.usdc',ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx',secondary_profile=args.secondary_profile)
+    motion=ReplayMotion(ROOT/'output/pmx_prototype/character.usdc',ROOT/'media/anon/Anon Chihaya.pmx',secondary_profile=args.secondary_profile)
     manifest_path=args.manifest or (Path(report['env_config']['asset']).parent/'manifest.json' if report
                                     else ROOT/'output/anon_physical_v3/manifest.json')
     manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -365,8 +365,7 @@ try:
         camera.CreateHorizontalApertureAttr(vertical*width/height);camera.CreateVerticalApertureAttr(vertical)
         camera_op=camera.AddTransformOp();vp=get_active_viewport();vp.camera_path='/World/Camera';vp.set_texture_resolution((width,height))
         font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',27);small=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',19)
-        ff=shutil.which('ffmpeg') or str(next((Path.home()/'AppData/Roaming/Python').glob(
-            'Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe')))
+        ff=find_ffmpeg()
     args.output.mkdir(parents=True,exist_ok=True)
     for _ in range(30):app.update()
     if not args.secondary_cache:

@@ -12,7 +12,6 @@ def build_compare_command_plans(workspace, legacy_argv=None):
     import os
     from pathlib import Path
     import subprocess
-    import sys
     import time
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
@@ -31,8 +30,7 @@ def build_compare_command_plans(workspace, legacy_argv=None):
         reports = {}
         rows = {}
         durations = {}
-        sys.path.insert(0, str(SOURCE / 'training'))
-        from continue_sampling_pivot import regression
+        from source.pmx_prototype.training.continue_sampling_pivot import regression
         for name, delta in variants.items():
             config = dict(unified_record_controller=True, **delta)
             write(OUT / (name + '_config.json'), config)
@@ -71,7 +69,6 @@ def build_compare_split_command_plans(workspace, legacy_argv=None):
     import os
     from pathlib import Path
     import subprocess
-    import sys
     import time
     import numpy as np
     ROOT = Path(REPO_ROOT)
@@ -111,8 +108,7 @@ def build_compare_split_command_plans(workspace, legacy_argv=None):
         regressions = regression(baseline, report)
         protected = [s for s in regressions if s['label'] in ['stop', 'stand', 'stand_end', 'run_backward', 'reverse_turn']]
         return dict(original_full_passed=report['passed_unified_gate'], total_falls=report['total_falls'], passed_segments=sum((s['passed'] for s in report['segments'])), slip_speed_checks=checks, stop_backward_checks=protected, accepted=bool(report['passed_unified_gate'] and report['total_falls'] == 0 and all((s['passed'] for s in checks)) and all((s['passed'] for s in protected))))
-    sys.path.insert(0, str(SOURCE / 'training'))
-    from continue_sampling_pivot import regression
+    from source.pmx_prototype.training.continue_sampling_pivot import regression
 
     def main():
         if (OUT / 'plan.json').exists():

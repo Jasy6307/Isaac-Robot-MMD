@@ -15,7 +15,7 @@ import sys
 
 ROOT=PROJECT_ROOT
 sys.path.insert(0,str(ROOT))
-from anon_policy_catalog import PRESETS
+from source.pmx_prototype.training.anon_policy_catalog import PRESETS
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--output',type=Path,default=ROOT/'output/anon_locomotion/realtime_optimization/equivalence')
 p.add_argument('--rollout',type=Path,default=ROOT/'output/anon_locomotion/compensation_cleanup/before/rollout.npz')
@@ -30,10 +30,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 import omni.usd
 from pxr import UsdGeom,UsdSkel,UsdLux,Vt,Usd
-from physx_secondary import BodyMotion,PhysxSecondary
-from secondary_profiles import DEFAULT_SECONDARY_PROFILE
-from bangs_shadow import BangsShadow,cast_shadow,cast_shadow_reference
-from character_appearance import DefaultCharacterLook
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE
+from source.pmx_prototype.runtime.bangs_shadow import BangsShadow,cast_shadow,cast_shadow_reference
+from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
 
 class Motion(BodyMotion):
     live=None
@@ -77,7 +77,7 @@ try:
         UsdLux.DomeLight.Define(stage,'/World/Light').CreateIntensityAttr(900)
         stage.DefinePrim('/World/Character').GetReferences().AddReference(str(ROOT/'output/pmx_prototype/character.usdc'))
         animation=UsdSkel.Animation.Get(stage,'/World/Character/Animation')
-        motion=Motion(ROOT/'output/pmx_prototype/character.usdc',ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx',secondary_profile=DEFAULT_SECONDARY_PROFILE)
+        motion=Motion(ROOT/'output/pmx_prototype/character.usdc',ROOT/'media/anon/Anon Chihaya.pmx',secondary_profile=DEFAULT_SECONDARY_PROFILE)
         motion.rig_settings['max_node_distance_from_target_m']=2.
         motion.live=body_pose(states[0])
         physics=PhysxSecondary(stage,motion,obstacles=False,quality='cloth')

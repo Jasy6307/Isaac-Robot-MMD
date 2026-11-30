@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT/'source/pmx_prototype'
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from source_layout import PROJECT_ROOT as ROOT, SOURCE_DIR as SOURCE
+
 CATALOG = Path(__file__).parent/'analyses/catalog.json'
 
 
@@ -16,9 +19,6 @@ def catalog():
 
 
 def build_task(profile, workspace, legacy_argv=None):
-    for path in (ROOT, SOURCE, SOURCE/'training', SOURCE/'motion', SOURCE/'diagnostics'):
-        if str(path) not in sys.path:
-            sys.path.append(str(path))
     row = catalog()[profile]
     module = importlib.import_module('source.pmx_prototype.diagnostics.analyses.'+row['family'])
     return getattr(module, row['builder'])(workspace, legacy_argv)

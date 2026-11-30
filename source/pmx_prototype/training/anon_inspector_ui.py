@@ -15,9 +15,9 @@ import os
 import time
 from collections import deque
 from pathlib import Path
-from anon_character_push import MANUAL_PUSH_MAX, MANUAL_PUSH_MIN
-from anon_inspector_acceptance import acceptance_requests, demo_requests
-from anon_inspector_controls import InspectorCommands,keyboard_event_names,keys_for_command
+from source.pmx_prototype.training.anon_character_push import MANUAL_PUSH_MAX, MANUAL_PUSH_MIN
+from source.pmx_prototype.training.anon_inspector_acceptance import acceptance_requests, demo_requests
+from source.pmx_prototype.training.anon_inspector_controls import InspectorCommands,keyboard_event_names,keys_for_command
 
 
 def has_foreground():
@@ -42,7 +42,8 @@ class PolicyInspector:
     KEY_RADIUS=6
     HUD_WIDTH=420
 
-    def __init__(self,config,output,catalog,active,render_target,*,allow_acceptance=True,joint_monitor=True,header_builder=None):
+    def __init__(self,config,output,catalog,active,render_target,*,allow_acceptance=True,joint_monitor=True,
+                 header_builder=None,link_names=()):
         import carb.input
         import omni.appwindow
         import omni.ui as ui
@@ -53,6 +54,9 @@ class PolicyInspector:
         self.catalog=catalog;self.active=active;self.key_cards={};self.last_keys=None
         self.keyboard_hud=None;self.hud_values=None;self.hud_title=None
         self.hud_card=None
+        self.push_viewport=None
+        self.push_link_index=(link_names.index('waist_pitch') if 'waist_pitch' in link_names
+                              else link_names.index('pelvis') if 'pelvis' in link_names else None)
         self.joint_monitor=None
         self.allow_acceptance = allow_acceptance
         self.policy_config = config
@@ -99,7 +103,7 @@ class PolicyInspector:
                                                     alignment=ui.Alignment.RIGHT_CENTER)
                         self.notice_label=self.label('',word_wrap=True,height=40,size=14,color=self.ACCENT,visible=False)
                         if joint_monitor:
-                            from anon_joint_monitor_ui import JointMonitorWidget
+                            from source.pmx_prototype.training.anon_joint_monitor_ui import JointMonitorWidget
                             self.joint_monitor=JointMonitorWidget(invalidate=self.panel.frame.invalidate_raster)
                         ui.Spacer(height=8)
                     ui.Spacer(width=12)
@@ -155,6 +159,7 @@ class PolicyInspector:
                                 self.push_random.add_value_changed_fn(lambda model:setattr(angle,'enabled',not model.get_value_as_bool()))
                             self.push_button=ui.Button('Push once [P]',clicked_fn=self.push_from_controls,height=31,
                                 tooltip='One horizontal impulse. Hold a movement key and press P to push mid-stride.')
+                            self.label('Shift + drag from waist to apply force',height=18,size=12,color=self.MUTED)
                         with ui.VStack(spacing=4,width=ui.Fraction(1)):
                             with ui.HStack(height=24):
                                 self.label('Speed [-/+]')
@@ -198,6 +203,9 @@ class PolicyInspector:
         ui=self.ui
         self.keyboard_hud=viewport_window.get_frame('anon.policy.keyboard')
         self.hud_viewport=viewport_window.viewport_api
+        if self.push_link_index is not None:
+            from source.pmx_prototype.runtime.anon_push_viewport import PushViewport
+            self.push_viewport=PushViewport(viewport_window,lambda:self.controls.enabled and has_foreground())
         self.hud_layout=None
         self.keyboard_hud.clear()
         self.keyboard_hud.visible=True
@@ -397,10 +405,12 @@ class PolicyInspector:
         self.finish_playback('stopped')
         self.controls.stop()
         self.controls.consume_push()
+        if (viewport := getattr(self,'push_viewport',None)) is not None:viewport.end_drag()
         self.controls.notice='Stop requested.'
 
     def reset(self):
         self.finish_playback('stopped')
+        if (viewport := getattr(self,'push_viewport',None)) is not None:viewport.clear()
         self.controls.request_reset()
 
     def push_character(self, settings=None):
@@ -442,6 +452,9 @@ class PolicyInspector:
         return self.controls.command()
 
     def next_request(self):
+        viewport=getattr(self,'push_viewport',None)
+        drag=viewport.active_drag() if viewport is not None else None
+        if drag is not None:self.finish_playback('interrupted by drag')
         if self.playback_frames is not None:
             step = next(self.playback_frames, None)
             if step is not None:
@@ -454,6 +467,7 @@ class PolicyInspector:
         request = dict(command=self.command(), reset=self.controls.consume_reset())
         push=self.controls.consume_push()
         if push:request['push_character']=push
+        if drag is not None and not request['reset']:request['drag_force']=drag
         return request
 
     def camera_offset(self,heading):
@@ -488,6 +502,7 @@ class PolicyInspector:
 
     def record_render(self):
         now=time.monotonic()
+        if self.push_viewport is not None:self.push_viewport.tick()
         self.layout_keyboard_hud()
         self.render_times.append(now);self.render_frames+=1
         if now-self.last_rate_update>=.2:
@@ -498,6 +513,7 @@ class PolicyInspector:
 
     def update(self,state,falls,frames,*,acceptance_inputs=False):
         now=time.monotonic()
+        if self.push_viewport is not None:self.push_viewport.update(state['poses'][self.push_link_index,:3],state)
         if getattr(self,'joint_monitor',None) is not None:self.joint_monitor.ingest(state)
         self.solved_times.append(now)
         c=self.controls;command=state['command'].tolist();actual=state['velocity'].tolist()
@@ -530,16 +546,25 @@ class PolicyInspector:
                       simulated_seconds=frames/30,fixed_forward=c.fixed_forward,fallen=bool(state.get('fallen',False)),
                       notice=c.notice,events=self.events,command_history=self.history)
             if planar_limit is not None:data['planar_speed_limit']=planar_limit
+            if self.push_viewport is not None:
+                data['last_push']=self.push_viewport.last_push
+                data['active_drag']=self.push_viewport.last_drag
             data.update(policy_id=self.active,model=self.catalog[self.active]['label'],
                         environment_backend='lab-direct',
                         worker_pid=int(state['worker_pid']),physics_stage_id=int(state['physics_stage_id']),viewer_pid=os.getpid())
             solved,rendered=self.recent_rates(now)
             data.update(display_fps=rendered,solved_pose_fps=solved,render_frames=self.render_frames,solved_frames=frames)
             temporary=self.output/'inspection_state.tmp.json';temporary.write_text(json.dumps(data,indent=2),encoding='utf-8')
-            os.replace(temporary,self.output/'inspection_state.json');self.last_write=now
+            try:
+                os.replace(temporary,self.output/'inspection_state.json')
+            except PermissionError:
+                # Windows readers can briefly hold the previous snapshot open.
+                pass
+            self.last_write=now
 
     def close(self):
         self.controls.stop()
+        if self.push_viewport is not None:self.push_viewport.close()
         if not self.dock_task.done():self.dock_task.cancel()
         self.input.unsubscribe_to_keyboard_events(self.keyboard,self.subscription)
         if self.keyboard_hud is not None:

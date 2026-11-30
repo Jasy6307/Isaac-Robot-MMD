@@ -8,7 +8,7 @@ import os
 _source_dir=str(Path(__file__).resolve().parents[1])
 if _source_dir not in sys.path:sys.path.insert(0,_source_dir)
 from source_layout import PROJECT_ROOT,resolve_source
-from anon_policy_transport import PolicyServer
+from source.pmx_prototype.training.anon_policy_transport import PolicyServer
 
 class AnonSecondaryStream:
     def __init__(self,args,initial=None,manifest=None,links=None,app=None,*,on_wait=None):

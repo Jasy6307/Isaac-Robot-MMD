@@ -13,7 +13,7 @@ if __name__ == '__main__':
     from isaacsim import SimulationApp
     app = SimulationApp({'headless': True})
 
-from reference_asset_builder import ensure_reference_asset
+from source.pmx_prototype.training.reference_asset_builder import ensure_reference_asset
 
 ROOT = PROJECT_ROOT
 

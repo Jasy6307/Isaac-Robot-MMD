@@ -19,9 +19,9 @@ import numpy as np
 from scipy.signal import butter,sosfiltfilt,find_peaks,savgol_filter
 from scipy.spatial.transform import Rotation as R
 from scipy.optimize import least_squares
-from retarget_100style import Retarget,read_bvh
-from full_body_retarget import head_calibration,retarget_upper
-from plant_mocap_feet import plant_feet
+from source.pmx_prototype.motion.retarget_100style import Retarget,read_bvh
+from source.pmx_prototype.motion.full_body_retarget import head_calibration,retarget_upper
+from source.pmx_prototype.motion.plant_mocap_feet import plant_feet
 
 ROOT=PROJECT_ROOT
 p=argparse.ArgumentParser(description=__doc__)

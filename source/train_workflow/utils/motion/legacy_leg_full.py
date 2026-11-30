@@ -6,7 +6,6 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import time
 
 from source.paths import REPO_ROOT
@@ -19,7 +18,9 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 import torch
 
-from source.train_workflow.utils.motion.self_collision import G1CollisionModel, playback_baseline
+from source.train_workflow.utils.motion.self_collision import G1CollisionModel
+from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion, read_joint_channels, read_root_deltas
+from source.train_workflow.utils.playback.baseline import playback_baseline
 
 
 FEET = ('left_ankle_roll_link', 'right_ankle_roll_link')
@@ -27,7 +28,7 @@ FEET = ('left_ankle_roll_link', 'right_ankle_roll_link')
 
 def load_motion(path):
     with h5py.File(path) as stream:
-        return list(stream['joint_names'].asstr()[:]), stream['joint_pos_delta'][:], float(stream.attrs['fps'])
+        return read_joint_channels(stream)
 
 
 def foot_positions(model, q):
@@ -52,15 +53,9 @@ def trajectory_metrics(model, q, legs):
 
 def export_joint_positions(source, output, values, attributes):
     """Preserve every other dataset/attribute and refuse prior H5 results."""
-    source, output = Path(source), Path(output)
-    if output.exists() or source.resolve() == output.resolve():
-        raise FileExistsError(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, output)
-    with h5py.File(output, 'r+') as stream:
+    with edit_hdf5_motion(source, output) as stream:
         stream['joint_pos_delta'][:] = values
-        for key, value in attributes.items():
-            stream.attrs[key] = value
+        stream.attrs.update(attributes)
 
 
 def foot_metrics(model, q, legs):
@@ -179,12 +174,11 @@ def main(argv=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
     with h5py.File(source) as f:
-        names=list(f['joint_names'].asstr()[:]);delta=f['joint_pos_delta'][:];fps=float(f.attrs['fps'])
-        root_quat=f['root_quat_delta_wxyz'][:]
-        root_position=f['root_pos_delta'][:]
+        names, delta, fps = read_joint_channels(f)
+        root_position, root_quat = read_root_deltas(f)
         root_valid=f['root_valid'][:]
     if len(delta)<20 or not np.isfinite(delta).all():raise ValueError('Need at least 20 finite frames')
-    baseline=playback_baseline(names,ROOT/'source/my_task/g1_replay_env_cfg.py')
+    baseline=playback_baseline(names)
     model=G1CollisionModel(ROOT/'assets/g1_29dof_o6_hand_V3.usd',names,'cpu')
     # Replay applies delta rotation before its initial 90-degree yaw anchor.
     for frame in range(len(root_valid)):

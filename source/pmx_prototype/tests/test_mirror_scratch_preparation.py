@@ -26,7 +26,7 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(prepared.arguments(['--start']).start)
 
     def test_default_main_only_prepares(self):
-        result=dict(status='prepared_waiting_user_start',num_envs=8192)
+        result=dict(status='prepared_waiting_user_start',num_envs=24576,steps_per_env_per_iteration=24,ppo_mini_batches=6)
         with patch.object(prepared,'prepare',return_value=result) as prepare,patch.object(prepared,'launch') as launch:
             with contextlib.redirect_stdout(io.StringIO()):prepared.main([])
             prepare.assert_called_once();launch.assert_not_called()
@@ -66,6 +66,8 @@ class PreparationTests(unittest.TestCase):
                     patch('reference_asset_builder.ensure_reference_asset',return_value=body_files[0]) as resolve:
                 plan=prepared.prepare(output,root/'run',recipe,ledger=None)
             resolve.assert_called_once_with(root,version=4,mass_profile='plagenhoef_female_v1')
+            self.assertEqual((plan['num_envs'], plan['steps_per_env_per_iteration'],
+                              plan['ppo_mini_batches'], plan['full_interval']), (24576, 24, 6, 500))
             self.assertEqual(plan['asset'],str(body_files[0]))
             self.assertEqual(json.loads((output/'config.json').read_text())['asset'],plan['asset'])
             self.assertNotIn(str(old_asset),plan['input_hashes'])

@@ -5,14 +5,10 @@ import os
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT/'source/pmx_prototype'
+from source_layout import PROJECT_ROOT as ROOT, SOURCE_DIR as SOURCE
 
 
 def controller_module(name):
-    for directory in (SOURCE, SOURCE/'training', SOURCE/'diagnostics'):
-        if str(directory) not in sys.path:
-            sys.path.insert(0, str(directory))
     if name == 'run_transition_retention':
         # The old entry mutated the imported default workflow globally. Give
         # this recipe its own module so importing it cannot change another run.

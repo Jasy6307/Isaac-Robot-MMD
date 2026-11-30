@@ -14,11 +14,13 @@ from collections import deque
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from source.pmx_prototype.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
-from source.pmx_prototype.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE,DEFAULT_SECONDARY_QUALITY
+from source.pmx_prototype.runtime.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES
+from source.paths import resolve_dance_asset
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--usd', type=Path, default=ROOT/'output/pmx_prototype/ji_le_jing_tu.usdc')
-parser.add_argument('--pmx', type=Path, default=ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+parser.add_argument('--pmx', type=Path, default=ROOT/'media/anon/Anon Chihaya.pmx')
+parser.add_argument('--vmd-expressions', type=Path, help='Apply facial morphs from the original dance VMD')
 parser.add_argument('--output', type=Path, default=ROOT/'output/pmx_prototype/physx')
 parser.add_argument('--rig-data', type=Path, help='Supplementary model-specific physics rig JSON')
 parser.add_argument('--secondary-profile', type=config_path, default=DEFAULT_SECONDARY_PROFILE, help='Physics settings applied before topology/skin initialization; preserves native PMX rig')
@@ -58,6 +60,10 @@ parser.add_argument('--reference-hair-compute', action='store_true', help='A/B c
 parser.add_argument('--async-render', action='store_true', help='Overlap live rendering; video recording remains synchronous')
 parser.add_argument('--quality', choices=['legacy', 'smooth', 'hair', 'cloth'], default=None, help='Default: cloth; legacy-secondary-physics uses the previous hair default')
 args = parser.parse_args()
+if args.vmd_expressions is not None:
+    args.vmd_expressions = resolve_dance_asset(args.vmd_expressions)
+    if not args.vmd_expressions.is_file():
+        parser.error(f'VMD does not exist: {args.vmd_expressions}')
 args.startup_settle_seconds=(2. if args.secondary_worker else 0.) if args.startup_settle_seconds is None else args.startup_settle_seconds
 if not math.isfinite(args.startup_settle_seconds) or args.startup_settle_seconds<0:parser.error('startup settle seconds must be finite and nonnegative')
 if not math.isfinite(args.music_sync_tolerance) or args.music_sync_tolerance<=0:parser.error('music sync tolerance must be finite and positive')
@@ -81,7 +87,7 @@ args.output.mkdir(parents=True, exist_ok=True)
 startup_started=time.perf_counter();startup_phases={};camera_cache_report={};initial_stream_state=None
 secondary_worker=None
 if args.secondary_worker and not args.serial_startup:
-    from dance_secondary_stream import DanceSecondaryStream
+    from source.pmx_prototype.runtime.dance_secondary_stream import DanceSecondaryStream
     secondary_worker=DanceSecondaryStream(args,wait=False)
     atexit.register(secondary_worker.close)
     startup_phases['worker_launched']=time.perf_counter()-startup_started
@@ -90,6 +96,9 @@ from isaacsim import SimulationApp
 render_settings=['--/app/asyncRendering=false']
 if args.async_render and not args.record_video:
     render_settings=['--/app/asyncRendering=true','--/app/asyncRenderingLowLatency=true','--/app/omni.usd/asyncHandshake=true','--/omni/replicator/asyncRendering=true']
+if args.vmd_expressions:
+    # Kit's Fabric blend shape evaluator ignores our per-frame weight updates.
+    render_settings.append('--/app/usdrt/scene_delegate/useHydraBlendShape=true')
 app = SimulationApp({'headless': args.headless, 'width': args.width, 'height': args.height,
                      'renderer': 'RaytracedLighting', 'anti_aliasing': 3,
                      'limit_cpu_threads':int(os.environ.get('DANCE_FRONTEND_TASK_THREADS','16')),
@@ -103,7 +112,8 @@ import omni.kit.app
 from pxr import Gf, Usd, UsdGeom, UsdSkel, UsdLux, Vt
 from isaacsim.core.utils.viewports import set_camera_view
 from omni.kit.viewport.utility import get_active_viewport, capture_viewport_to_file
-from physx_secondary import BodyMotion, PhysxSecondary
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion, PhysxSecondary
+from source.pmx_prototype.runtime.dance_expressions import DanceExpressions
 
 physics = music = encoder = encoder_log = baked_stage = None
 gc_probe=None;gc_events=[];gc_ticks={}
@@ -114,7 +124,8 @@ try:
     stage = context.get_stage()
     UsdGeom.SetStageUpAxis(stage, 'Z')
     UsdGeom.SetStageMetersPerUnit(stage, 1.)
-    motion = BodyMotion(args.usd, args.pmx, rig_data=args.rig_data, secondary_profile=args.secondary_profile)
+    motion = BodyMotion(args.usd, args.pmx, rig_data=args.rig_data, secondary_profile=args.secondary_profile,
+                        vertex_morphs=args.vmd_expressions is not None)
     motion.rig_settings['preview_skirt_edge_stride']=args.skirt_edge_stride
     startup_phases['frontend_model_ready']=time.perf_counter()-startup_started
     root = UsdSkel.Root.Define(stage, '/World/Character')
@@ -122,11 +133,19 @@ try:
     anim = UsdSkel.Animation.Get(stage, '/World/Character/Animation')
     anim.CreateJointsAttr(motion.joints)
     anim.CreateScalesAttr([Gf.Vec3h(1)]*len(motion.joints))
-    def publish(p, q):
+    expressions = DanceExpressions(motion.model, args.vmd_expressions) if args.vmd_expressions else None
+    expression_weights = expressions.bind(stage, '/World/Character') if expressions else None
+    if expressions:
+        startup_phases['expressions_ready'] = time.perf_counter()-startup_started
+        print('VMD_EXPRESSIONS', json.dumps(expressions.report(), ensure_ascii=False), flush=True)
+
+    def publish(p, q, frame):
         anim.GetRotationsAttr().Set(Vt.QuatfArray.FromNumpy(q.astype(np.float32)))
         anim.GetTranslationsAttr().Set(Vt.Vec3fArray.FromNumpy(p.astype(np.float32)))
+        if expression_weights:
+            expression_weights.Set(expressions.weights_at(frame))
     lp, lq, wp, wq = motion.pose(0)
-    publish(lp, lq)
+    publish(lp, lq, 0)
     if not (args.no_secondary_physics or args.secondary_worker):
         physics = PhysxSecondary(stage, motion, obstacles=not args.no_obstacles, quality=args.quality)
     else:
@@ -143,7 +162,7 @@ try:
     dome = UsdLux.DomeLight.Define(stage, '/World/Light'); dome.CreateIntensityAttr(800)
     key = UsdLux.DistantLight.Define(stage, '/World/Key'); key.CreateIntensityAttr(1800)
     UsdGeom.Xformable(key).AddRotateXYZOp().Set(Gf.Vec3f(25, -25, -35))
-    from character_appearance import DefaultCharacterLook
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     appearance=DefaultCharacterLook(stage) if args.look==DEFAULT_LOOK else None
     startup_phases['appearance_ready']=time.perf_counter()-startup_started
     camera = UsdGeom.Camera.Define(stage, '/World/Camera'); camera.CreateFocalLengthAttr(50)
@@ -163,7 +182,7 @@ try:
                 samples=np.array([motion.pose(f)[2][:147] for f in range(0,motion.end_frame+1,15)])
                 lo=samples.min(axis=(0,1))-np.array([.22,.22,.12]);hi=samples.max(axis=(0,1))+np.array([.22,.22,.22])
             return lo,hi
-        from camera_bounds_cache import cached_camera_bounds
+        from source.pmx_prototype.runtime.camera_bounds_cache import cached_camera_bounds
         lo,hi,camera_cache_report=cached_camera_bounds(motion.source,compute_camera_bounds,ROOT/"output/pmx_camera_cache","mesh" if args.fit_camera_mesh else "joints",enabled=not args.no_camera_cache)
         startup_phases["camera_ready"]=time.perf_counter()-startup_started
         center=(lo+hi)/2; half=(hi-lo)/2
@@ -173,7 +192,7 @@ try:
         camera.CreateHorizontalApertureAttr(20.955);camera.CreateVerticalApertureAttr(20.955*args.height/args.width)
         set_camera_view(eye=(float(center[0]),float(center[1]-distance),eye_height),target=center.tolist(),camera_prim_path='/World/Camera')
     if args.look=='soft-pbr':
-        from character_appearance import apply_bright_character_look
+        from source.pmx_prototype.runtime.character_appearance import apply_bright_character_look
         apply_bright_character_look(stage,center if args.fit_camera else (0.,-.25,.95))
     viewport = get_active_viewport()
     viewport.camera_path = '/World/Camera'; viewport.set_texture_resolution((args.width, args.height))
@@ -190,13 +209,13 @@ try:
     for _ in range(60):
         app.update()  # Warm the Fabric/render path without advancing manual physics.
     if args.secondary_worker:
-        from dance_secondary_stream import DanceSecondaryStream
+        from source.pmx_prototype.runtime.dance_secondary_stream import DanceSecondaryStream
         if secondary_worker is None:
             secondary_worker=DanceSecondaryStream(args,app=None,wait=False)
             startup_phases['worker_launched']=time.perf_counter()-startup_started
         secondary_worker.ready(app)
         initial_stream_state=secondary_worker.next()
-        publish(initial_stream_state['p'],initial_stream_state['q'])
+        publish(initial_stream_state['p'],initial_stream_state['q'],initial_stream_state['frame'])
     if appearance:appearance.update(0)
     loading_visibility_verified=root.GetVisibilityAttr().Get()=='invisible'
     if not loading_visibility_verified:raise RuntimeError('Character visibility changed before physics was ready')
@@ -207,7 +226,7 @@ try:
     (args.output/'startup_report.json').write_text(json.dumps(dict(phases=startup_phases,parallel_worker=bool(args.secondary_worker and not args.serial_startup),camera_cache=camera_cache_report,hidden_until_ready=loading_visibility_verified,initial_source_frame=initial_stream_state['frame'] if initial_stream_state else 0,resolution=[args.width,args.height],settle_seconds=args.startup_settle_seconds,worker=secondary_worker.metadata if secondary_worker else None),ensure_ascii=False,indent=2),encoding='utf-8')
     print('STARTUP_READY',json.dumps(startup_phases),flush=True)
     if not args.no_music and not args.benchmark:
-        from live_music import LiveMusic
+        from source.pmx_prototype.runtime.live_music import LiveMusic
         music = LiveMusic(args.music,drift_tolerance=args.music_sync_tolerance)
     hz = secondary_worker.metadata['physics_hz'] if secondary_worker else physics.physics_hz if physics else 120
     panel = ui.Window('Dance Physics Monitor', width=340, height=300)
@@ -275,6 +294,7 @@ try:
     motion_steps = total_motion_steps = 0
     collect_diagnostics = bool(args.legacy_compute or args.collect_diagnostics or args.record_video or args.bake_usd or args.require_scene_contact)
     audit_particles, audit_p, audit_q, phase_costs = [], [], [], []
+    audit_expression_frames, audit_expression_weights = [], []
     frame_intervals=[]
     started = deadline = time.perf_counter()
     loop_started = started
@@ -377,6 +397,7 @@ try:
                 r[key]=None
         (args.output/'physx_report.json').write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding='utf-8')
         return r
+    baked_expression_weights = None
     if args.bake_usd:
         from pxr import Usd
         args.bake_usd.parent.mkdir(parents=True,exist_ok=True)
@@ -389,6 +410,10 @@ try:
         baked_anim.GetJointsAttr().Set(motion.joints);baked_anim.GetScalesAttr().Set([Gf.Vec3h(1)]*len(motion.joints))
         baked_anim.GetRotationsAttr().Set(Vt.QuatfArray.FromNumpy(lq.astype(np.float32)),0)
         baked_anim.GetTranslationsAttr().Set(Vt.Vec3fArray.FromNumpy(lp.astype(np.float32)),0)
+        if expressions:
+            baked_expression_weights = expressions.bind(baked_stage, '/Character')
+            if baked_expression_weights:
+                baked_expression_weights.Set(expressions.weights_at(0), 0)
     if args.record_video:
         import subprocess
         from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
@@ -445,7 +470,7 @@ try:
             p,q,_,_=motion.pose(frame)
         if not secondary_worker:total_motion_steps+=due
         phys_ms = (time.perf_counter()-begin)*1000
-        publish(p, q)
+        publish(p, q, frame)
         if appearance is not None:appearance.update(frame)
         if music:
             was_enabled = music.enabled
@@ -471,9 +496,14 @@ try:
         phase_costs.append([phys_ms,(before_render-begin)*1000-phys_ms,(after_render-before_render)*1000])
         if args.runtime_audit:
             audit_particles.append(state['particles'].copy() if secondary_worker else physics.last_positions.copy() if physics else np.empty((0,3)));audit_p.append(p.copy());audit_q.append(q.copy())
+            if expression_weights:
+                audit_expression_frames.append(frame)
+                audit_expression_weights.append(np.asarray(expression_weights.Get()).copy())
         if baked_stage:
             baked_anim.GetRotationsAttr().Set(Vt.QuatfArray.FromNumpy(q.astype(np.float32)),frame)
             baked_anim.GetTranslationsAttr().Set(Vt.Vec3fArray.FromNumpy(p.astype(np.float32)),frame)
+            if baked_expression_weights:
+                baked_expression_weights.Set(expression_weights.Get(),frame)
         if encoder:
             rgb=_capture_viewport_rgb(pre_render=None)
             if rgb is None: raise RuntimeError('PhysX video capture failed')
@@ -507,7 +537,11 @@ try:
         raise RuntimeError('No native contact force was measured against the scene test objects')
     if baked_stage: baked_stage.GetRootLayer().Save()
     if args.runtime_audit:
-        np.savez_compressed(args.output/'runtime_audit.npz',particles=np.asarray(audit_particles),p=np.asarray(audit_p),q=np.asarray(audit_q))
+        audit = dict(particles=np.asarray(audit_particles), p=np.asarray(audit_p), q=np.asarray(audit_q))
+        if expression_weights:
+            audit.update(expression_frames=audit_expression_frames, expression_weights=audit_expression_weights,
+                         expression_names=list(expressions.tokens))
+        np.savez_compressed(args.output/'runtime_audit.npz', **audit)
     if secondary_worker:
         np.savez_compressed(args.output/'performance_trace.npz',interval_ms=frame_intervals,phase_ms=phase_costs,work_ms=costs)
     if encoder:

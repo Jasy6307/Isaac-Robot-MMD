@@ -4,7 +4,7 @@ These profiles retain their original floor-only constraint and numerical knobs.
 They are deliberately distinct from the stronger repaired-sole publication gate.
 """
 from pathlib import Path
-import argparse,json,time,hashlib,shutil
+import argparse,json,time,hashlib
 ROOT=Path(__file__).resolve().parents[4]
 
 
@@ -31,6 +31,7 @@ def main(argv=None, *, default_method='smooth'):
 
 def run(a):
     import numpy as np,h5py,torch
+    from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion
     from scipy.spatial.transform import Rotation,Slerp
     from source.train_workflow.utils.motion.self_collision import G1CollisionModel
     from source.train_workflow.utils.motion.joint_constraints import read_constraints,validate_joint_positions
@@ -171,9 +172,7 @@ def run(a):
      'reference_sha256':hashlib.sha256(a.reference.read_bytes()).hexdigest(),'seed_sha256':hashlib.sha256(a.seed.read_bytes()).hexdigest(),'temporal_weights':[0.,a.accel_weight,a.jerk_weight],
      'elapsed_seconds':time.monotonic()-started,'accepted_steps':sum(r['accepted_steps'] for r in reports),'windows':reports}
     a.output.with_suffix('.collision.json').write_text(json.dumps(summary,indent=2))
-    with a.output.open('xb'):pass
-    shutil.copyfile(a.reference,a.output)
-    with h5py.File(a.output,'r+') as f:
+    with edit_hdf5_motion(a.reference, a.output) as f:
      f['joint_pos_delta'][:]=result
      for k in list(f.attrs):
       if k.startswith('collision_') or k in ['without_collision_validated','arm_motion_validated']:del f.attrs[k]

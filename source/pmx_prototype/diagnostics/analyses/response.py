@@ -93,15 +93,12 @@ def build_replay_acceptance_v2(workspace, legacy_argv=None):
     import hashlib
     import json
     from pathlib import Path
-    import sys
     import numpy as np
     import torch
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path[:0] = [str(SOURCE), str(SOURCE / 'diagnostics')]
-    import source_layout
-    from evaluate_unified_walk_run import command, linear_tracking_error
-    from locomotion_acceptance import score_segment, summarize, specification
-    from command_plan import command_increment
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import command, linear_tracking_error
+    from source.pmx_prototype.training.locomotion_acceptance import score_segment, summarize, specification
+    from source.pmx_prototype.training.command_plan import command_increment
 
     def replay(folder):
         old = json.loads(workspace.read_text(folder / 'report.json'))

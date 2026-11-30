@@ -13,7 +13,7 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.signal import savgol_filter
 from scipy.spatial.transform import Rotation as R,Slerp
-from retarget_100style import Retarget,read_bvh
+from source.pmx_prototype.motion.retarget_100style import Retarget,read_bvh
 
 ROOT=PROJECT_ROOT
 FIELDS=['q','qd','positions','rotations','velocities','contacts']

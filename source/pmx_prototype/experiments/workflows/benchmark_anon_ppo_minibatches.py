@@ -84,6 +84,7 @@ def main(resume=False):
         else:
             wall = jobs.execute(ROOT, OUTPUT, stage, [
                 ENTRY, '--mode', 'train', '--headless', '--no-acceptance-video', '--seed', '42', '--num-envs', NUM_ENVS,
+                '--num-steps-per-env', '48',
                 '--iterations', WARMUP + MEASURED, '--ppo-mini-batches', count,
                 '--checkpoint', checkpoint, '--run-dir', run,
             ], training=True)

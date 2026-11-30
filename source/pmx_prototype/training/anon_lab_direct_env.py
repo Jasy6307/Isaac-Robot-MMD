@@ -124,6 +124,7 @@ class AnonDirectEnv(DirectRLEnv):
         push_settings = config.get('train_push_recovery') or {}
         corrective_steps = push_settings.get('corrective_steps') or {}
         self.training_capture_support = not evaluation and bool(corrective_steps.get('capture_support'))
+        self.manual_drag=None
         self.task=None
         self._step_context=None
         self._reset_reference=None
@@ -219,6 +220,7 @@ class AnonDirectEnv(DirectRLEnv):
         else:
             self.task._apply_step_targets()
         self.task._apply_disturbance_substep()
+        if self.manual_drag is not None:self.manual_drag()
         self._applied_substeps+=1
 
     def _get_dones(self):

@@ -10,7 +10,7 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 import json
 import numpy as np
 import torch
-from continuous_command_suite import segments,command
+from source.pmx_prototype.motion.continuous_command_suite import segments,command
 
 
 def evaluate(env,runner,output,checkpoint):

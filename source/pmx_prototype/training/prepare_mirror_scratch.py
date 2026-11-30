@@ -12,6 +12,10 @@ import os
 from pathlib import Path
 import sys
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import source_layout
+
 ROOT=Path(__file__).resolve().parents[3]
 SOURCE=ROOT/'source/pmx_prototype'
 RECIPE=SOURCE/'configs/training/unified/lateral_mirror_augmentation_scratch.json'
@@ -25,7 +29,7 @@ FILES=['train_anon_locomotion.py','training/anon_scratch_validation.py','trainin
        'training/hand_skirt_clearance.py','diagnostics/anon_acceptance_video.py','diagnostics/record_gait_diagnostic.py',
        'motion/full_motion_reference.py','motion/unified_walk_run_reference.py',
        'diagnostics/evaluate_unified_walk_run.py','diagnostics/evaluate_parallel_walk_run.py','diagnostics/probe_low_speed_tracking.py',
-       'training/run_balanced_scratch.py','training/prepare_mirror_scratch.py']
+       'training/run_balanced_scratch.py','training/prepare_mirror_scratch.py','training/ppo_defaults.py']
 
 
 def read(path):return json.loads(Path(path).read_text(encoding='utf-8'))
@@ -64,7 +68,7 @@ def configuration(recipe=RECIPE):
                 'train_reset_actor_head','train_reset_optimizer','train_normalization_rebase']:
         if config.get(key):raise ValueError('Unexpected pretrained/migration setting: '+key)
     if config.get('train_leg_std')!=.08:raise ValueError('Fresh exploration initialization must be explicit')
-    from reference_asset_builder import resolve_body_asset
+    from source.pmx_prototype.training.reference_asset_builder import resolve_body_asset
     config['asset']=str(resolve_body_asset(ROOT,config).resolve())
     return config
 
@@ -75,10 +79,12 @@ def prepare(output,run,recipe=RECIPE,ledger=LEDGER,run_to_maximum=False,maximum_
     if maximum_iterations <= 0:
         raise ValueError('Maximum training iterations must be positive')
     config=configuration(recipe)
-    from run_balanced_scratch import acceptance_durations
+    from source.pmx_prototype.training.run_balanced_scratch import acceptance_durations
     durations=acceptance_durations(config)
-    from anon_scratch_validation import DEFAULT_ACCEPTANCE_INTERVAL
-    from locomotion_acceptance import CURRENT_PROTOCOL
+    from source.pmx_prototype.training.ppo_defaults import (
+        DEFAULT_ACCEPTANCE_INTERVAL, DEFAULT_MINI_BATCHES, DEFAULT_ROLLOUT_STEPS, DEFAULT_TRAIN_ENVS,
+    )
+    from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL
     protocol=config['unified_acceptance_protocol']
     integrated=protocol==CURRENT_PROTOCOL and config.get('unified_eval_low_speed',False)
     assets={config['full_motion_path'],*config['amp_expert_paths']}
@@ -91,7 +97,8 @@ def prepare(output,run,recipe=RECIPE,ledger=LEDGER,run_to_maximum=False,maximum_
         prepared_at=datetime.now().astimezone().isoformat(),requires_explicit_start=True,
         started_from_random_weights=True,checkpoint=None,external_teacher=None,
         actor_critic_amp_optimizer_normalization='Random actor/critic/discriminator; empty optimizers and actor/critic observation statistics. AMP feature statistics come from mirrored mocap experts, never an old checkpoint; audit at launch.',
-        num_envs=8192,seed=42,maximum_iterations=maximum_iterations,full_interval=DEFAULT_ACCEPTANCE_INTERVAL,
+        num_envs=DEFAULT_TRAIN_ENVS,steps_per_env_per_iteration=DEFAULT_ROLLOUT_STEPS,ppo_mini_batches=DEFAULT_MINI_BATCHES,
+        seed=42,maximum_iterations=maximum_iterations,full_interval=DEFAULT_ACCEPTANCE_INTERVAL,
         recipe=str(recipe),recipe_sha256=digest(recipe),run_dir=str(run),output=str(output),
         asset=str(asset),body_mass_profile=config.get('body_mass_profile'),
         mirror_augmentation=True,amp_mirror_augmentation=True,weak_mirror_loss=False,
@@ -103,7 +110,7 @@ def prepare(output,run,recipe=RECIPE,ledger=LEDGER,run_to_maximum=False,maximum_
                          if integrated else (None if protocol==CURRENT_PROTOCOL else
                          'Separate six-speed recovery check across 16 initial phase/heading states, zero falls.')),
         run_to_maximum=run_to_maximum,
-        stop_rule=(f'Run through iteration {maximum_iterations} and measure the first accepted checkpoint and the final checkpoint.'
+        stop_rule=(f'Run through iteration {maximum_iterations} and retain the checkpoints accepted on the iteration grid.'
                    if run_to_maximum else f'Stop at the first accepted checkpoint or iteration {maximum_iterations}.'),
         acceptance_video='Record after each full acceptance while learning is paused. Retry failed recordings after the training process exits.',
         progress_rule='Report each acceptance round.',
@@ -139,6 +146,7 @@ def launch(output,run):
     spec=importlib.util.spec_from_file_location('mirror_scratch_controller',SOURCE/'training/run_balanced_scratch.py')
     controller=importlib.util.module_from_spec(spec);spec.loader.exec_module(controller)
     controller.OUT=output;controller.RUN=run;controller.RECIPE=recipe
+    controller.NUM_ENVS=plan['num_envs'];controller.ROLLOUT_STEPS=plan['steps_per_env_per_iteration']
     controller.BEFORE=before;controller.MAXIMUM=plan['maximum_iterations'];controller.RUN_TO_MAXIMUM=plan.get('run_to_maximum',False)
     write(output/'controller_process.json',dict(pid=os.getpid(),started_at=datetime.now().astimezone().isoformat()))
     controller.main(config=config)
@@ -164,7 +172,8 @@ def main(argv=None):
         maximum = 6000 if args.maximum_iterations is None else args.maximum_iterations
         plan=prepare(output,run,recipe,ledger,args.run_to_maximum,maximum_iterations=maximum)
         print(json.dumps(dict(status=plan['status'],training_started=False,prepared_plan=str(output/'prepared_plan.json'),
-            num_envs=plan['num_envs'],weak_mirror_loss=False),indent=2))
+            num_envs=plan['num_envs'],rollout_steps=plan['steps_per_env_per_iteration'],
+            ppo_mini_batches=plan['ppo_mini_batches'],weak_mirror_loss=False),indent=2))
 
 
 if __name__=='__main__':main()

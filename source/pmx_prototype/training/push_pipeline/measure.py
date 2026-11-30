@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 import time
@@ -46,16 +47,27 @@ def main():
     parser.add_argument('--angle-offset-deg', type=float, default=0.)
     parser.add_argument('--phase-offset', type=float, default=0.)
     parser.add_argument('--lead-seconds', type=float, default=4.)
-    parser.add_argument('--force-profile', choices=('impulse', 'sustained', 'ramp', 'double'), default='impulse')
+    parser.add_argument('--force-profile', choices=('impulse', 'sustained', 'ramp', 'double', 'hold_025', 'hold_055'), default='impulse')
+    parser.add_argument('--hold-seconds', type=float, help='Duration of a constant force specified in newtons')
+    parser.add_argument('--force-newtons', type=float, nargs='+', help='Constant force magnitudes for --hold-seconds')
+    parser.add_argument('--elevation-deg', type=float, default=0.)
+    parser.add_argument('--post-seconds', type=float, default=5.)
+    parser.add_argument('--foot-loads', action='store_true')
     parser.add_argument('--rehearsal', action='store_true', help='Save pre-action observations and teacher means from recovered trials')
     parser.add_argument('--trial-ids', type=int, nargs='+')
     parser.add_argument('--match-reference', type=Path)
     args = parser.parse_args()
     if bool(args.trial_ids) != bool(args.match_reference) or (args.trial_ids and args.rehearsal):
         parser.error('Pose capture requires trial IDs and a matching reference, separately from rehearsal')
-    levels = args.levels or ((.525, 1.25) if args.pilot else LEVELS)
-    if args.phases < 2 or any(level <= 0 for level in levels) or len(set(levels)) != len(levels):
-        parser.error('Supply at least two phases and unique positive impulse levels')
+    if not -90. <= args.elevation_deg <= 90. or not 5. <= args.post_seconds <= 12.:
+        parser.error('Use elevation −90 to 90 degrees and a 5–12 second observation window')
+    held = args.hold_seconds is not None or args.force_newtons is not None
+    if held and (args.hold_seconds is None or not args.force_newtons or args.levels or args.pilot
+                 or args.force_profile != 'impulse' or not 0. < args.hold_seconds <= args.post_seconds - 2.5):
+        parser.error('Supply --hold-seconds and --force-newtons together, with at least 2.5 s after release')
+    levels = args.force_newtons if held else args.levels or ((.525, 1.25) if args.pilot else LEVELS)
+    if args.phases < 2 or any(not math.isfinite(level) or level <= 0 for level in levels) or len(set(levels)) != len(levels):
+        parser.error('Supply at least two phases and unique positive force or impulse levels')
     args.output.mkdir(parents=True, exist_ok=False)
 
     from isaaclab.app import AppLauncher
@@ -73,10 +85,7 @@ def main():
         cases = args.only or (['stand', 'run_forward'] if args.pilot else list(COMMANDS))
         phases = 2 if args.pilot else args.phases
         directions = range(0, 8, 2) if args.pilot else range(8)
-        design = [(-1, 0.)] + [(d, level) for level in levels for d in directions]
-        entries = [(case, phase, direction, level) for case in cases for phase in range(phases)
-                   for direction, level in design]
-        count = len(entries)
+        count = len(cases) * phases * (1 + len(levels) * len(directions))
         config_path = args.checkpoint.parent / 'env_config.json'
         agent_path = args.checkpoint.parent / 'agent_config.json'
         inputs = {str(path.resolve()): sha256(path) for path in (args.checkpoint, config_path, agent_path)}
@@ -90,11 +99,35 @@ def main():
             raise ValueError('The probe requires a unified continuous walk/run checkpoint')
         env = create_environment(count, 42, app, evaluation=True, config=config)
         env.max_episode_length = round(60 / env.dt)
+        if held:
+            masses = env.robot.get_masses().sum(dim=1)
+            if not torch.allclose(masses, masses[0], rtol=0., atol=1.e-5):
+                raise ValueError('Fixed-force grids need equal actor masses to share the same impulse levels')
+            args.hold_substeps = round(args.hold_seconds * env.cfg['physics_hz'])
+            if args.hold_substeps < 1:
+                raise ValueError('Constant force must last at least one physics substep')
+            duration = args.hold_substeps / env.cfg['physics_hz']
+            levels = [force * duration / float(masses[0]) for force in levels]
+        design = [(-1, 0.)] + [(d, level) for level in levels for d in directions]
+        entries = [(case, phase, direction, level) for case in cases for phase in range(phases)
+                   for direction, level in design]
         runner = OnPolicyRunner(env, json.loads(agent_path.read_text(encoding='utf-8')),
                                 log_dir=None, device=args.device)
         runner.load(str(args.checkpoint), load_cfg={'actor': True}, map_location=args.device)
         infer = runner.get_inference_policy()
+        if load_config := config.get('standing_load_reference'):
+            from anon_standing_load import load_reference
+
+            args.standing_load_reference = load_reference(infer, load_config, env.device)
         metadata, records, trace = run_trials(env, infer, entries, phases, len(design), np, torch, args)
+        if load_config:
+            metadata['standing_load_reference'] = load_config
+        if held:
+            metadata.update(force_levels_newtons=args.force_newtons, force_duration_seconds=duration)
+            for row in records:
+                expected = 0. if row['impulse_m_s'] == 0. else args.force_newtons[levels.index(row['impulse_m_s'])]
+                if abs(row['peak_force_N'] - expected) > .01:
+                    raise RuntimeError('Measured force does not match the requested force grid')
         if any(sha256(Path(path)) != digest for path, digest in inputs.items()):
             raise RuntimeError('A checkpoint input changed during the measurement')
         metadata.update(inputs_sha256=inputs, device=args.device, cases=cases,
@@ -130,12 +163,13 @@ def main():
                     raise RuntimeError(f'Selected trajectories differ from measured acceptance by {difference}')
             metadata.update(captured_trial_ids=selected, acceptance_reference=str(args.match_reference.resolve()),
                             max_trace_difference=difference)
+            contact = {'foot_load_N':trace['foot_load_N'][:,selected]} if 'foot_load_N' in trace else {}
             np.savez_compressed(args.output / 'poses.npz', poses=trace['clip_poses'],
                                 link_names=env.links, dt=env.dt, trial_ids=selected,
                                 frames=trace['frames'][:, selected], onset=trace['onset'][selected],
                                 first_fall=trace['first_fall'][selected], commands=trace['commands'][selected],
                                 force_direction_xy=trace['force_direction_xy'][selected],
-                                left_xy=trace['left_xy'][selected])
+                                left_xy=trace['left_xy'][selected], **contact)
         else:
             np.savez_compressed(args.output / 'telemetry.npz', **trace)
         (args.output / 'protocol.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
@@ -151,11 +185,19 @@ def main():
 
 def run_trials(env, infer, entries, phases, group_size, np, torch, args):
     from anon_character_push import PUSH_DELTA_SPEED_MAX, PUSH_DELTA_SPEED_MIN
-    from anon_push_waveforms import PROFILES
+    from anon_standing_push import standing_profiles
 
     profile_name = getattr(args, 'force_profile', 'impulse')
-    profile_ticks = PROFILES[profile_name]
+    hold_substeps = getattr(args, 'hold_substeps', None)
+    if hold_substeps is None:
+        profile_ticks = standing_profiles(env.cfg['physics_hz'])[profile_name]
+    else:
+        profile_name = 'constant'
+        profile_ticks = (1,) * hold_substeps
     weights = [value / sum(profile_ticks) for value in profile_ticks]
+    elevation = np.deg2rad(getattr(args,'elevation_deg',0.))
+    record_loads = getattr(args,'foot_loads',False)
+    reference_actor = getattr(args, 'standing_load_reference', None)
 
     @torch.inference_mode()
     def collect():
@@ -169,12 +211,14 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
         forces = torch.zeros((env.num_envs, env.robot.max_links, 3), device=device)
         experiment = getattr(args, 'action_experiment', None)
         task = env.unwrapped.task
-        scheduled = torch.zeros((env.num_envs, 2), device=device)
+        load_controller = None
+        load_trace = []
+        scheduled = torch.zeros((env.num_envs, 3), device=device)
         ticks = torch.full((env.num_envs,), len(weights), dtype=torch.long, device=device)
         envelope = torch.tensor([*weights, 0.], device=device)
 
         def shaped_substep():
-            forces[:, link, :2] = scheduled * envelope[ticks, None]
+            forces[:, link] = scheduled * envelope[ticks, None]
             env.robot.apply_forces_and_torques_at_position(forces, None, None, env.ids, True)
             ticks.add_(1).clamp_(max=len(weights))
 
@@ -187,7 +231,7 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
                 ticks[ids] = 0
                 return
             forces.zero_()
-            forces[ids, link, :2] = total_mass[ids, None] * hz * impulse_velocity
+            forces[ids, link] = total_mass[ids, None] * hz * impulse_velocity
             env.robot.apply_forces_and_torques_at_position(forces, None, None,
                                                           env.ids, True)
 
@@ -195,7 +239,11 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
 
         def step(frame=None):
             observation = env.get_observations()
-            action = infer(observation)
+            if load_controller is not None:
+                action = load_controller(observation)
+                load_trace.append(load_controller.blend.clone())
+            else:
+                action = (infer if reference_actor is None else reference_actor)(observation)
             if experiment is not None and frame is not None:
                 action = experiment.action(frame, onset, observation, action)
             if args.rehearsal and frame is not None and frame % 2 == 0:
@@ -210,25 +258,28 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
         actor_ids = torch.tensor([0, 3, env.num_envs // 2], device=device)
         env.reset(env.ids, command=[0., 0., 0.])
         lifted = env.robot.get_root_transforms().clone()
-        lifted[:, 2] += 2.
+        # Keep the longest calibration pushes in free flight until all force samples have been checked.
+        lift_height = 2. if hold_substeps is None else 2. + .5 * 9.81 * (hold_substeps / hz + .2)**2
+        lifted[:, 2] += lift_height
         env.robot.set_root_transforms(lifted, env.ids)
         env.view.update_articulations_kinematic()
         step()
 
-        def com_xy():
-            link_vel = env.robot.get_link_velocities()[actor_ids, :, :2]
+        def com_velocity():
+            link_vel = env.robot.get_link_velocities()[actor_ids, :, :3]
             return (link_vel * mass[actor_ids, :, None]).sum(1) / total_mass[actor_ids, None]
 
         original = task._record_substep
-        before = com_xy()
+        before = com_velocity()
         deltas = []
 
         def audit_substep():
             original()
-            deltas.append(com_xy() - before)
+            deltas.append(com_velocity() - before)
 
         task._record_substep = audit_substep
-        test_impulse = torch.tensor([[0., 0.], [.525, 0.], [0., -1.25]], device=device)
+        test_impulse = torch.tensor([[0.,0.,0.],[.525,0.,.25 if elevation else 0.],
+                                     [0.,-1.25,-.25 if elevation else 0.]],device=device)
         try:
             apply(actor_ids[1:], test_impulse[1:])
             for _ in range((len(weights) + cfg['decimation'] - 1) // cfg['decimation']):
@@ -237,12 +288,21 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
             del task._record_substep
         delta = torch.stack(deltas)
         expected = envelope[torch.arange(len(deltas), device=device).clamp(max=len(weights))].cumsum(0)
-        error = float((delta - expected[:, None, None] * test_impulse[None]).abs().max())
+        observed = delta[:,:,:2]
+        requested = test_impulse[:,:2]
+        if elevation:
+            observed = delta - delta[:,:1]
+            requested = test_impulse
+        error = float((observed - expected[:, None, None] * requested[None]).abs().max())
         if len(deltas) < len(weights) or error > .02:
             raise RuntimeError(f'Impulse calibration failed: {delta.tolist()} vs {test_impulse.tolist()}')
         print(f'PUSH_CALIBRATION actor_mass_kg={float(total_mass[0]):.5f} max_error_m_s={error:.7f}', flush=True)
 
         env.reset(env.ids, command=[0., 0., 0.])
+        if reference_actor is not None:
+            from anon_standing_load import StandingLoadPolicy
+
+            load_controller = StandingLoadPolicy(env, reference_actor, infer)
         commands = torch.tensor([COMMANDS[case] for case, _, _, _ in entries], device=device)
         stationary = (commands == 0).all(dim=-1)
         phase_grid = torch.tensor([(phase / phases + args.phase_offset) % 1
@@ -256,13 +316,20 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
         first_fall = onset.clone()
         target_phase = None
         lead_frames = round(args.lead_seconds / control_dt)
-        post_frames = round(5. / control_dt)
+        post_frames = round(getattr(args,'post_seconds',5.) / control_dt)
         max_start = lead_frames + round(3. / control_dt)
         actual_phase = torch.full_like(nominal_strength, float('nan'))
         local_left = torch.zeros((env.num_envs, 2), device=device)
         applied_xy = torch.zeros_like(local_left)
         frames = []
         poses = []
+        loads = []
+        if record_loads:
+            foot_contact = env.view.create_rigid_contact_view('/World/envs/env_*/Robot/Bodies/*_ankle_roll',
+                ['/World/Ground'],max_contact_data_count=env.num_envs*16)
+            sensors = {str(path):i for i,path in enumerate(foot_contact.sensor_paths)}
+            foot_ids = torch.tensor([[sensors[f'{path}/Bodies/{side}_ankle_roll'] for side in ('left','right')]
+                                      for path in env.robot.prim_paths],device=device)
         selected = getattr(args, 'trial_ids', None)
         selection = torch.as_tensor(selected, device=device) if selected else None
         start_time = time.perf_counter()
@@ -288,11 +355,15 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
                     if len(pushed):
                         if experiment is not None:
                             experiment.begin(pushed, applied_xy[pushed])
-                        apply(pushed, applied_xy[pushed] * nominal_strength[pushed, None])
+                        xy = applied_xy[pushed] * np.cos(elevation)
+                        direction = torch.nn.functional.pad(xy,(0,1),value=float(np.sin(elevation)))
+                        apply(pushed,direction*nominal_strength[pushed,None])
             frames.append(torch.cat((env.logical_vel, env.root[:, :2], env.poses[:, env.pelvis_id, 2:3],
                                      env.gravity[:, 2:3], env.continuous_ref_commands), dim=1))
             if selection is not None:
                 poses.append(env.poses[selection])
+            if record_loads:
+                loads.append(foot_contact.get_contact_force_matrix(1/hz)[foot_ids,0,2])
             done = step(t)
             first_fall = torch.where((first_fall < 0) & done, t, first_fall)
             if t % 30 == 29:
@@ -307,6 +378,8 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
                                      env.gravity[:, 2:3], env.continuous_ref_commands), dim=1))
             if selection is not None:
                 poses.append(env.poses[selection])
+            if record_loads:
+                loads.append(foot_contact.get_contact_force_matrix(1/hz)[foot_ids,0,2])
         traces = torch.stack(frames).cpu().numpy()
         data = dict(frames=traces, onset=onset.cpu().numpy(), first_fall=first_fall.cpu().numpy(),
                     actual_phase=actual_phase.cpu().numpy(), left_xy=local_left.cpu().numpy(),
@@ -314,13 +387,20 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
                     mass=total_mass.cpu().numpy(), commands=commands.cpu().numpy())
         if poses:
             data['clip_poses'] = torch.stack(poses).cpu().numpy()
+        if loads:
+            data['foot_load_N'] = torch.stack(loads).cpu().numpy()
+        if load_controller is not None:
+            load_controller.close()
+            data['hold_blend'] = torch.stack(load_trace).cpu().numpy()
         if args.rehearsal:
             if not rehearsal:
                 raise RuntimeError('No teacher samples were collected')
             data['rehearsal'] = {key: torch.cat(values).cpu().numpy() for key, values in zip(
                 ('trial_ids', 'observations', 'actions', 'frames_after_push'), zip(*rehearsal))}
-        audit = dict(actor_ids=actor_ids.tolist(), requested_xy_m_s=test_impulse.tolist(),
-                     after_substep_xy_m_s=delta.tolist(), max_error_m_s=error)
+        audit = dict(actor_ids=actor_ids.tolist(), requested_xy_m_s=test_impulse[:,:2].tolist(),
+                     after_substep_xy_m_s=delta[:,:,:2].tolist(), max_error_m_s=error)
+        if elevation:
+            audit.update(requested_xyz_m_s=requested.tolist(),after_substep_xyz_m_s=observed.tolist())
         return data, audit, control_dt, hz, link, post_frames
 
     data, audit, dt, hz, link, post_frames = collect()
@@ -330,6 +410,7 @@ def run_trials(env, infer, entries, phases, group_size, np, torch, args):
             row['peak_force_N'] *= max(weights)
     meta = dict(physics_hz=hz, control_hz=1/dt, applied_substeps=sum(value > 0 for value in weights),
                 force_profile=profile_name, force_substep_fractions=weights,
+                elevation_degrees=getattr(args,'elevation_deg',0.),
                 force_application_link=env.links[link], observation_after_push_seconds=post_frames*dt,
                 dof_names=list(env.names),
                 control_dt=dt, paired_group_size=group_size, gait_phase_samples=phases,

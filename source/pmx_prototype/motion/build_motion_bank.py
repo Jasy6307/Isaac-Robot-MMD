@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 from scipy.optimize import least_squares
-from retarget_100style import Retarget
+from source.pmx_prototype.motion.retarget_100style import Retarget
 
 ROOT=PROJECT_ROOT
 folder=ROOT/'output/anon_locomotion/full_motion'

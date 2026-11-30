@@ -16,7 +16,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT, SOURCE_DIR
-from diagnostics.anon_acceptance_video import FULL_VIDEO_NAME, full_acceptance_chapters
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg as ffmpeg_path
+from source.pmx_prototype.diagnostics.anon_acceptance_video import FULL_VIDEO_NAME, full_acceptance_chapters
 
 
 RECORDER = Path(__file__).with_name('record_gait_diagnostic.py')
@@ -101,11 +102,6 @@ def run_serial(args, output, chapters, rollout_hash, audit=False):
                        timeout=max(300, 60 + 6 * frame_count / FPS))
     metadata = check_render(output, chapters, rollout_hash)
     return dict(metadata, wall_seconds=perf_counter() - started)
-
-
-def ffmpeg_path():
-    return shutil.which('ffmpeg') or str(next((Path.home() / 'AppData/Roaming/Python').glob(
-        'Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe')))
 
 
 def join_groups(directory, metadata, expected_frames):

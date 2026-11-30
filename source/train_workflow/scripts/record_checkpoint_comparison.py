@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from isaaclab.app import AppLauncher
 from source import sim_compat
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 parser=argparse.ArgumentParser()
 parser.add_argument("--mode",choices=("collect","render"),required=True)
@@ -31,10 +32,10 @@ args.enable_cameras=args.mode=="render"
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
 import numpy as np
 import torch
 import source.my_task
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 from source.my_task.motion_reference.motion_buffer import register_packaged_reference
@@ -44,7 +45,7 @@ from source.train_workflow.utils.motion.audio import resolve_motion_audio, ffmpe
 
 def collect(bundle,cfg,agent):
     cfg.scene.num_envs=1
-    wrapped=RslRlVecEnvWrapper(gym.make(bundle["task"],cfg=cfg),clip_actions=agent.clip_actions)
+    wrapped = RslRlVecEnvWrapper(ManagerBasedRLEnv(cfg=cfg), clip_actions=agent.clip_actions)
     env=wrapped.unwrapped
     robot=env.scene["robot"]
     runner=OnPolicyRunner(wrapped,agent.to_dict(),log_dir=None,device=args.device)
@@ -119,7 +120,7 @@ def render(bundle,cfg):
         height=args.panel_height,width=args.panel_width,data_types=["rgb"],
         renderer_cfg=IsaacRtxRendererCfg(enable_scene_partitioning=False),
         spawn=sim_utils.PinholeCameraCfg(focal_length=26.,horizontal_aperture=20.955,clipping_range=(.1,8.)))
-    env=gym.make(bundle["task"],cfg=cfg)
+    env = ManagerBasedRLEnv(cfg=cfg)
     robot=env.unwrapped.scene["robot"]
     sim=env.unwrapped.sim
     sim.cfg.dt=1.e-6
@@ -144,7 +145,7 @@ def render(bundle,cfg):
     font=ImageFont.truetype("C:/Windows/Fonts/arial.ttf",round(32*scale))
     small=ImageFont.truetype("C:/Windows/Fonts/arial.ttf",round(22*scale))
     output=args.output/("preview.mp4" if args.max_frames else "comparison_4400_6000_7000_8000.mp4")
-    ffmpeg=str(args.ffmpeg) if args.ffmpeg else __import__("imageio_ffmpeg").get_ffmpeg_exe()
+    ffmpeg=find_ffmpeg(args.ffmpeg)
     cmd=[ffmpeg,"-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{width*2}x{height*2}","-r",str(fps),"-i","pipe:0"]
     audio = args.audio or resolve_motion_audio(cfg.actions.joint_pos.motion_h5_path)
     if audio:

@@ -26,7 +26,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import sys
 import time
 
@@ -37,7 +36,8 @@ import h5py
 import numpy as np
 
 from source.train_workflow.utils.retarget.upper_body_export import solve_upper_body_arrays
-from source.train_workflow.utils.motion.self_collision import playback_baseline
+from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion, read_joint_channels
+from source.train_workflow.utils.playback.baseline import playback_baseline
 
 
 def run(args):
@@ -45,15 +45,11 @@ def run(args):
     if args.output.resolve() == args.motion_h5.resolve() or args.output.exists():
         raise ValueError("Choose a new output path; source motions are never overwritten")
     with h5py.File(args.motion_h5) as f:
-        names = list(f['joint_names'].asstr()[:])
-        delta = f['joint_pos_delta'][:]
-        fps = float(f.attrs['fps'])
+        names, delta, fps = read_joint_channels(f)
         frames = f['frames'][:]
-        baseline = f.attrs.get('record_baseline_joint_pos')
+        baseline = playback_baseline(names, attrs=f.attrs)
     if not np.isfinite(fps) or fps <= 0 or not len(frames) or len(set(names)) != len(names):
         raise ValueError("Invalid FPS, empty motion or duplicate joint names")
-    if baseline is None:
-        baseline = playback_baseline(names, ROOT / 'source/my_task/g1_replay_env_cfg.py')
     baseline = np.asarray(baseline, dtype=float)
     if len(baseline) != len(names) or not np.isfinite(delta).all():
         raise ValueError("Invalid motion baseline or joint channels")
@@ -72,9 +68,7 @@ def run(args):
     report['source_h5_sha256'] = hashlib.sha256(args.motion_h5.read_bytes()).hexdigest()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if not validation_only:
-        temp = args.output.with_suffix('.tmp.h5')
-        shutil.copyfile(args.motion_h5, temp)
-        with h5py.File(temp, 'r+') as f:
+        with edit_hdf5_motion(args.motion_h5, args.output) as f:
             f['joint_pos_delta'][:] = result
             # Existing collision certificates no longer describe this pose sequence.
             for key in list(f.attrs):
@@ -82,7 +76,6 @@ def run(args):
                     del f.attrs[key]
             f.attrs['upper_body_retarget_method'] = report['method']
             f.attrs['upper_body_source_animation'] = str(args.source_animation.resolve())
-        temp.replace(args.output)
         # Verify all non-arm datasets and metadata survive byte-for-byte at array level.
         cols = [j for j,n in enumerate(names) if n not in sum([v['joint_names'] for v in report['arms'].values()], [])]
         with h5py.File(args.motion_h5) as old, h5py.File(args.output) as new:

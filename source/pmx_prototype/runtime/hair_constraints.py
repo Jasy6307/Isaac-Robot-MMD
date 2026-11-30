@@ -8,7 +8,7 @@ if str(_source_dir) not in _sys.path:
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 import numpy as np
-from realtime_xpbd import njit
+from source.pmx_prototype.runtime.realtime_xpbd import njit
 
 
 @njit(cache=True)

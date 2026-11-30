@@ -80,12 +80,44 @@ class WaistLegCorrection(nn.Module):
         return base.scatter(-1,indices,action)
 
 
+class StandingBalanceCorrection(nn.Module):
+    """A zero-command balance residual over waist, legs, shoulders and elbows."""
+
+    def __init__(self, obs_size, joint_indices):
+        super().__init__()
+        self.register_buffer('joints', torch.tensor(joint_indices, dtype=torch.long))
+        self.residual = nn.Sequential(nn.Linear(obs_size, 96), nn.ELU(), nn.Linear(96, 64), nn.ELU(),
+                                      nn.Linear(64, len(joint_indices)))
+        nn.init.zeros_(self.residual[-1].weight)
+        nn.init.zeros_(self.residual[-1].bias)
+
+    def forward(self, raw: torch.Tensor, normalized: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
+        return self.apply_balance(raw,normalized,base)
+
+    def apply_balance(self, raw: torch.Tensor, normalized: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
+        standing = raw[:, 9:12].abs().amax(-1) < .015
+        translation = raw[:, :3].abs().amax(-1) / .40
+        rotation = raw[:, 3:6].abs().amax(-1) / .20
+        tilt = raw[:, 6:8].abs().amax(-1) / .16
+        motion = torch.maximum(translation, torch.maximum(rotation, tilt))
+        gate = standing * ((motion - .10) / .50).clamp(0., 1.)
+        delta = self.residual(normalized.clamp(-10., 10.)).clamp(-1.1, 1.1)
+        action = base.index_select(-1, self.joints) + delta * gate.unsqueeze(-1)
+        return base.scatter(-1, self.joints.unsqueeze(0).expand(action.shape[0], -1), action)
+
+
 class RecoveryActor(MLPModel):
     def __init__(self, obs, obs_groups, obs_set, output_dim, recovery, **kwargs):
         super().__init__(obs,obs_groups,obs_set,output_dim,**kwargs)
         if self.obs_dim != 248 or output_dim != 31 or self.obs_groups != ['policy']:
             raise ValueError('The recovery actor requires Anon’s 248-channel unified walk/run observation')
         joints = recovery['joint_indices']
+        if recovery.get('standing_only', False):
+            if len(joints) != 23 or len(set(joints)) != 23 or not all(0 <= index < 31 for index in joints):
+                raise ValueError('Expected waist, legs, shoulders and elbows for standing recovery')
+            self.requires_grad_(False)
+            self.correction = StandingBalanceCorrection(self.obs_dim, joints)
+            return
         if len(joints)!=15 or len(set(joints))!=15 or not all(0 <= index < 31 for index in joints):
             raise ValueError('Expected the three waist and twelve leg action indices')
         self.requires_grad_(False)

@@ -9,14 +9,12 @@ def build_audit_low_speed_rewards(workspace, legacy_argv=None):
     execute = workspace.execute
     import json
     from pathlib import Path
-    import sys
     import numpy as np
     import torch
     from scipy.spatial.transform import Rotation
     ROOT = Path(REPO_ROOT)
     OUT = workspace.directory(ROOT / 'output/anon_locomotion/low_speed_diagnosis_20261117')
-    sys.path[:0] = [str(ROOT / 'source/pmx_prototype'), str(ROOT / 'source/pmx_prototype/training')]
-    from amp_motion_prior import features
+    from source.pmx_prototype.training.amp_motion_prior import features
 
     def main():
         torch.set_num_threads(2)

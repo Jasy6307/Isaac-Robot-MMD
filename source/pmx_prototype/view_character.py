@@ -63,7 +63,7 @@ try:
     floor.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
     floor.CreateSubdivisionSchemeAttr('none')
     floor.CreateDisplayColorAttr([(0.18, 0.21, 0.26)])
-    from character_appearance import DefaultCharacterLook
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     appearance=DefaultCharacterLook(stage)
     camera = UsdGeom.Camera.Define(stage, '/World/Camera')
     camera.CreateFocalLengthAttr(50)

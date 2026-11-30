@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation as R
-from retarget_100style import Retarget
+from source.pmx_prototype.motion.retarget_100style import Retarget
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--release',type=Path,required=True)

@@ -1,8 +1,8 @@
 # 17 秒并腿跳专项：首轮实验
 
-独立 task：`Isaac-G1-Vmd-Jump-v0`。独立实验根目录：
-`logs/rsl_rl/g1_jump_specialist/ji_le_jing_tu_collision_corrected_v7`。
-原 C1/C2 task、模型和 H5 保留。上半身/手部仍按原参考轨迹播放，电机力矩和PD不变。
+此页记录历史实验，现行入口见 [G1 舞蹈跟踪](AUTO_JUMP_TRAINING.md)。
+实验目录为 `logs/rsl_rl/g1_jump_specialist/ji_le_jing_tu_collision_corrected_v7`。
+原 C1/C2 模型和 H5 保留。上半身/手部仍按原参考轨迹播放，电机力矩和PD不变。
 
 ## 范围
 
@@ -37,10 +37,10 @@
 
 ## 验证
 
-使用此专属task加载迁移初始模型与训练后模型，在seed42/43/44各运行一轮。
+当时用专项环境加载迁移初始模型与训练后模型，在 seed 42、43、44 各运行一轮。
 eval保留2.6s片段，诊断文件的 `time_s` 为片段内时间、`ref_time_s` 为原舞蹈时间。
-音乐从15.7s开始播放。此模型不能在原153维C1 task下直接验证。
-开启诊断时优先记录此task的地面过滤力。
+音乐从15.7s开始播放。此模型需要专项环境的 161 维观测。
+开启诊断时优先记录经地面过滤的接触力。
 
 `compare_jump_training.py` 比较相同种子下17.08–17.30s的双脚无接触比例、最长连续无接触时间、
 实际根节点最高点和高度RMSE。指标改善仍需视觉复核；无接触本身不是完整正确跳跃的充分条件。

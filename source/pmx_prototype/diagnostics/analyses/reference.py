@@ -10,16 +10,14 @@ def build_audit_reference_kinematics(workspace, legacy_argv=None):
     import hashlib
     import json
     from pathlib import Path
-    import sys
     import numpy as np
     import torch
     from scipy.spatial.transform import Rotation
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path[:0] = [str(SOURCE), str(SOURCE / 'motion')]
-    from full_motion_reference import FullMotionReference
-    from retarget_100style import Retarget
-    from unified_walk_run_reference import components, sample, velocity_at_offset
+    from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
+    from source.pmx_prototype.motion.retarget_100style import Retarget
+    from source.pmx_prototype.motion.unified_walk_run_reference import components, sample, velocity_at_offset
     OUT = workspace.directory(ROOT / 'output/anon_locomotion/low_speed_diagnosis_20261117')
 
     def fk(model, q, root_pos, root_rot):
@@ -110,14 +108,12 @@ def build_audit_transition_chain(workspace, legacy_argv=None):
     execute = workspace.execute
     import json
     from pathlib import Path
-    import sys
     import numpy as np
     import torch
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path.insert(0, str(SOURCE))
     import source_layout
-    from full_motion_reference import FullMotionReference
-    from unified_walk_run_reference import components, sample, velocity_at_offset
+    from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
+    from source.pmx_prototype.motion.unified_walk_run_reference import components, sample, velocity_at_offset
     ROOT = Path(REPO_ROOT)
     OUT = workspace.directory(ROOT / 'output/anon_locomotion/transition_chain_20261116')
 

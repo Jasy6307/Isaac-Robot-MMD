@@ -12,8 +12,9 @@ import argparse, hashlib, json, os, struct, subprocess, sys
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from source.paths import resolve_dance_asset
-from source.pmx_prototype.secondary_profiles import DEFAULT_SECONDARY_PROFILE
-from source.pmx_prototype.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE
+from source.pmx_prototype.runtime.appearance_defaults import DEFAULT_LOOK,LOOK_CHOICES
 
 p=argparse.ArgumentParser()
 p.add_argument('--dances',nargs='+',default=['IRIS_OUT','ni_zui_zhong_yao','hal_ia_yeah_oh_ahhh_oh','ji_le_jing_tu','girls','deepbluetown'])
@@ -31,7 +32,7 @@ import imageio_ffmpeg
 a.output.mkdir(parents=True,exist_ok=True)
 manifest_path=a.output/'manifest.json'
 manifest=json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else dict(version=1,dances={})
-encoder=imageio_ffmpeg.get_ffmpeg_exe()
+encoder=find_ffmpeg()
 pmx=ROOT/'media/mutsmi/mutsmi v1.pmx'
 asset=ROOT/'output/mutsumi_pmx/character.usdc'
 approved=ROOT/'output/mutsumi_physx_short10_release/rig.json'
@@ -91,7 +92,7 @@ try:
                stance_reference='Anon Chihaya PMX',leg_clearance=clearance,retarget_policy_version=2,rig_recipe=str(approved),look=a.look,ground_appearance='original')
     manifest['dances'][dance]=entry;save();print('REFERENCE_START',dance,count,flush=True)
     body=folder/'body.usdc'
-    run('source/pmx_prototype/load_vmd.py',['--pmx',pmx,'--vmd',vmd,'--asset',asset,'--output',body,'--translation-scale','.3115215949','--stance-reference',ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx']+(['--leg-clearance'] if clearance else []),folder/'bake.log')
+    run('source/pmx_prototype/load_vmd.py',['--pmx',pmx,'--vmd',vmd,'--asset',asset,'--output',body,'--translation-scale','.3115215949','--stance-reference',ROOT/'media/anon/Anon Chihaya.pmx']+(['--leg-clearance'] if clearance else []),folder/'bake.log')
     run('source/pmx_prototype/prepare_mutsumi_physx.py',['--usd',body,'--pmx',pmx,'--output',folder,'--profile','smooth','--skirt-length-scale','.9'],folder/'rig.log')
     rig_path=folder/'rig.json';rig=json.loads(rig_path.read_text(encoding='utf-8'))
     for field in ('skirt_contact_smoothing','skirt_contact_release','skirt_max_stretch','locked_hair_bones','cloth_translation_only','skirt_fabric_relaxation'):

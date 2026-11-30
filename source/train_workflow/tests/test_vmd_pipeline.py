@@ -28,15 +28,22 @@ class PipelineTests(unittest.TestCase):
             third = pipeline.select_output_paths(root, root, "IRIS_OUT_collision_corrected", True)
             self.assertEqual(third["h5"].name, "IRIS_OUT_collision_corrected_v3.h5")
 
-    def test_ffmpeg_from_other_local_python(self):
+    def test_ffmpeg_lookup_precedence(self):
         test_root = ROOT / "output/vmd-pipeline-tests"
         test_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=test_root) as temp:
             binary = Path(temp) / "Python/Python313/site-packages/imageio_ffmpeg/binaries/ffmpeg-test.exe"
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"test")
-            with patch.dict("os.environ", {"APPDATA": temp}), patch.dict("sys.modules", {"imageio_ffmpeg": None}), patch.object(pipeline.shutil, "which", return_value=None):
-                self.assertEqual(pipeline.find_ffmpeg(), str(binary))
+            imageio = types.SimpleNamespace(get_ffmpeg_exe=lambda: "bundled-ffmpeg")
+            with patch.dict("os.environ", {"APPDATA": temp}), patch("shutil.which", return_value="path-ffmpeg") as which:
+                with patch.dict("sys.modules", {"imageio_ffmpeg": imageio}):
+                    self.assertEqual(pipeline.find_ffmpeg(binary), str(binary))
+                    self.assertEqual(pipeline.find_ffmpeg(), "path-ffmpeg")
+                    which.return_value = None
+                    self.assertEqual(pipeline.find_ffmpeg(), "bundled-ffmpeg")
+                with patch.dict("sys.modules", {"imageio_ffmpeg": None}):
+                    self.assertEqual(pipeline.find_ffmpeg(), str(binary))
 
     def exercise(self, corrected, fail_repair=False, upper=False, lower=False, modern=False, fail_joints=False, fail_arm=False, fail_hand=False, fail_mesh=False, local=False, fail_continuity=False):
         test_root = ROOT / "output/vmd-pipeline-tests"

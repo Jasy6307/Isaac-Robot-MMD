@@ -2,6 +2,7 @@
 
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source, config_path
 from anon_scratch_validation import DEFAULT_ACCEPTANCE_INTERVAL, ScratchValidation
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_TRAIN_ENVS, DEFAULT_ROLLOUT_STEPS, default_mini_batches
 import argparse
 import copy
 from datetime import datetime
@@ -18,8 +19,10 @@ sys.path.insert(0, str(HERE))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--mode', choices=['train', 'eval', 'smoke', 'reference'], default='train')
 parser.add_argument('--num-envs', type=int,
-                    help='Default: 8192 for push recovery, 2048 for regular training, 1 for evaluation')
+                    help=f'Parallel environments (default: {DEFAULT_TRAIN_ENVS} for training, 1 for evaluation)')
 parser.add_argument('--iterations', type=int, default=1800)
+parser.add_argument('--num-steps-per-env', type=int,
+                    help=f'PPO control steps per environment (default: {DEFAULT_ROLLOUT_STEPS})')
 parser.add_argument('--ppo-mini-batches', type=int, help='Set PPO mini-batches per epoch for this training run')
 parser.add_argument('--checkpoint', type=Path)
 parser.add_argument('--run-dir', type=Path)
@@ -40,7 +43,8 @@ parser.add_argument('--config-override',type=config_path,help='JSON environment 
 parser.add_argument('--from-scratch',action='store_true',help='Require random initialization and record fresh-state evidence')
 parser.add_argument('--scratch-continuation',action='store_true',help='Continue only this experiment\'s own random-initialization lineage, keeping cumulative timing')
 parser.add_argument('--acceptance-interval',type=int,default=DEFAULT_ACCEPTANCE_INTERVAL,
-                    help='Run complete acceptance every N completed iterations (default: %(default)s) and on the final checkpoint')
+                    help='Run complete acceptance at cumulative multiples of N PPO iterations (default: %(default)s)')
+parser.add_argument('--acceptance-at-end',action='store_true',help='Also evaluate at the exact end of an explicit training budget')
 parser.add_argument('--scratch-continue-after-pass',action='store_true',help='Keep collecting the agreed sample budget after a passing scratch checkpoint')
 parser.add_argument('--scratch-low-speed-after-full-pass',action='store_true',
                     help='Enable the separate low-speed probe when reproducing the v2 acceptance flow')
@@ -53,6 +57,10 @@ parser.add_argument('--acceptance-video-interval', type=int,
                     help='Record scheduled full acceptances at multiples of this iteration count (default: every full acceptance)')
 parser.add_argument('--record-scheduled-acceptance', '--scratch-record-full', action='store_true', help=argparse.SUPPRESS)
 args = parser.parse_args()
+if args.num_envs is not None and args.num_envs < 1:
+    parser.error('--num-envs must be positive')
+if args.num_steps_per_env is not None and (args.mode != 'train' or args.num_steps_per_env < 1):
+    parser.error('--num-steps-per-env requires train mode and a positive count')
 if args.ppo_mini_batches is not None and (args.mode != 'train' or args.ppo_mini_batches < 1):
     parser.error('--ppo-mini-batches requires train mode and a positive count')
 if args.from_scratch and (args.checkpoint or args.mode!='train' or not args.run_dir or not args.experiment_output):
@@ -81,7 +89,7 @@ from rsl_rl.runners import OnPolicyRunner
 
 
 def agent_config():
-    return dict(num_steps_per_env=48, save_interval=100, obs_groups={'actor':['policy'], 'critic':['policy']},
+    return dict(num_steps_per_env=DEFAULT_ROLLOUT_STEPS, save_interval=100, obs_groups={'actor':['policy'], 'critic':['policy']},
                 actor=dict(class_name='MLPModel', hidden_dims=[256, 128, 128], activation='elu',
                            obs_normalization=True, distribution_cfg=dict(class_name='GaussianDistribution', init_std=.5, std_type='log')),
                 critic=dict(class_name='MLPModel', hidden_dims=[256, 128, 128], activation='elu', obs_normalization=True),
@@ -95,7 +103,7 @@ def agent_config():
 def load_policy(runner, env, checkpoint):
     state = torch.load(checkpoint, map_location=env.device, weights_only=False)
     if hasattr(env,'amp') and 'amp_state' in state and not env.cfg.get('amp_reset_discriminator',False):env.amp.load_state_dict(state['amp_state'])
-    if env.cfg.get('guarded_recovery_actor',False):
+    if env.cfg.get('guarded_recovery_actor') or env.cfg.get('unified_right_turn_actor'):
         runner.load(str(checkpoint),load_cfg={'actor':True,'critic':True,'iteration':True},map_location=env.device)
         return None
     old_inputs=state['actor_state_dict']['mlp.0.weight'].shape[1]
@@ -424,10 +432,7 @@ def main():
             config['unified_acceptance_protocol']=override.get('unified_acceptance_protocol',CURRENT_PROTOCOL)
     num_envs = args.num_envs
     if num_envs is None:
-        if push_config:
-            num_envs = 8192
-        else:
-            num_envs = 1 if args.mode == 'eval' else 2048
+        num_envs = {'train': DEFAULT_TRAIN_ENVS, 'eval': 1}.get(args.mode, 2048)
     if args.mode=='eval' and config.get('unified_walk_run'):
         for key in ['measure_ground_contact','unified_eval_force_flight','unified_substep_support_forces','unified_command_frame_metrics']:
             config.setdefault(key,True)
@@ -465,11 +470,11 @@ def main():
     elif args.mode == 'eval':
         runner = None
         if args.checkpoint:
-            recovery_actor = env.cfg.get('guarded_recovery_actor',False)
+            custom_actor = env.cfg.get('guarded_recovery_actor') or env.cfg.get('unified_right_turn_actor')
             cfg = (json.loads((args.checkpoint.parent/'agent_config.json').read_text(encoding='utf-8'))
-                   if recovery_actor else agent_config())
+                   if custom_actor else agent_config())
             runner = OnPolicyRunner(env,cfg,log_dir=None,device=env.device)
-            if recovery_actor:
+            if custom_actor:
                 runner.load(str(args.checkpoint),load_cfg={'actor':True},map_location=env.device)
             else:
                 load_policy(runner,env,args.checkpoint)
@@ -480,12 +485,18 @@ def main():
         run.mkdir(parents=True, exist_ok=True)
         (run/'env_config.json').write_text(json.dumps(env.cfg, indent=2), encoding='utf-8')
         cfg = agent_config()
-        if env.cfg.get('guarded_recovery_actor',False):
+        if env.cfg.get('guarded_recovery_actor') or env.cfg.get('unified_right_turn_actor'):
             if args.checkpoint is None:
-                raise ValueError('The recovery actor requires its frozen source checkpoint')
+                raise ValueError('The fitted actor requires its source checkpoint')
             cfg = json.loads((args.checkpoint.parent/'agent_config.json').read_text(encoding='utf-8'))
+        if env.cfg.get('guarded_recovery_actor',False):
             cfg['actor']['recovery']['freeze_gate'] = True
             copy_sources(run,['anon_recovery_actor.py'])
+        if env.cfg.get('unified_right_turn_actor'):
+            copy_sources(run,['training/anon_right_turn_actor.py'])
+        cfg['num_steps_per_env'] = args.num_steps_per_env or DEFAULT_ROLLOUT_STEPS
+        cfg['algorithm']['num_mini_batches'] = default_mini_batches(
+            env.num_envs, cfg['num_steps_per_env'], fallback=cfg['algorithm']['num_mini_batches'])
         if args.ppo_mini_batches is not None:
             samples = env.num_envs * cfg['num_steps_per_env']
             if samples % args.ppo_mini_batches:
@@ -498,6 +509,8 @@ def main():
             cfg['algorithm']['entropy_coef']=env.cfg['train_entropy_coef']
         if push_config:
             cfg['algorithm'].update(learning_rate=push_learning_rate, schedule='fixed')
+            if push_config.get('standing_only'):
+                copy_sources(run,['training/anon_standing_push.py'])
         if env.cfg.get('train_lateral_mirror',False):
             from lateral_symmetry import configure
             configure(cfg,env)
@@ -545,7 +558,8 @@ def main():
                 stand_seconds=env.cfg.get('unified_eval_stand_hold_seconds'),
                 integrated_low_speed=env.cfg.get('unified_eval_low_speed',False),
                 parallel_envs=env.cfg.get('unified_eval_parallel_envs'),stop_timing=env.cfg.get('unified_eval_stop_timing'),
-                backward_diagonal_run_speed=env.cfg.get('unified_eval_backward_diagonal_run_speed'))
+                backward_diagonal_run_speed=env.cfg.get('unified_eval_backward_diagonal_run_speed'),
+                accept_final=args.acceptance_at_end)
             if args.from_scratch:validation.audit_initialization(runner,env)
         if args.checkpoint:
             migration = load_policy(runner, env, args.checkpoint)
@@ -682,11 +696,14 @@ def main():
                     definition='Training loop plus final checkpoint/JIT export; excludes scene setup, evaluation and video recording')
         if validation:
             last=validation.history[-1] if validation.history else {}
+            completed=int(env.iteration)+1
             timing.update(acceptance_seconds=validation.validation_seconds,initial_acceptance_seconds=initial_validation_seconds,
                           recording_pause_seconds=validation.recording_seconds,
                           loop_wall_seconds_including_acceptance=time.perf_counter()-started,
-                          completed_iterations=int(env.iteration)+1,
-                          quantitative_gate_passed=bool(last.get('combined_passed',last.get('passed',False))))
+                          completed_iterations=completed,
+                          last_acceptance_iteration=last.get('completed_iterations'),
+                          quantitative_gate_passed=last.get('completed_iterations')==completed
+                          and bool(last.get('combined_passed',last.get('passed',False))))
         if scratch_training:
             timing.update(started_from_random_weights=args.from_scratch,same_scratch_lineage=True,
                           experiment_training_seconds=validation.training_offset+timing['training_seconds'])

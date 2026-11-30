@@ -12,6 +12,7 @@ class PushRecovery:
     def __init__(self, env, settings, seed):
         self.env = env
         self.settings = settings
+        self.standing_only = bool(settings.get('standing_only',False))
         for name in ('initial_delay_seconds', 'repeat_delay_seconds', 'light_m_s', 'challenge_m_s'):
             low, high = settings[name]
             if not (0 < low <= high < math.inf):
@@ -138,6 +139,13 @@ class PushRecovery:
                 self.first_landing_age = torch.zeros_like(self.mass)
         self.weak_commands = torch.tensor([[-.4, 0., 0.], [.4, 0., .4], [0., .4, 0.], [.4, 0., 0.],
                                            [0., 0., 0.]], device=env.device)
+        self.spatial = self.loaded_steps = None
+        if self.standing_only:
+            if not self.capture_support or self.side_focus or self.fore_aft_rehearsal:
+                raise ValueError('Standing-only recovery requires foot loads and the spatial push sampler')
+            from anon_standing_push import LoadedStandingSteps, StandingPushMix
+            self.spatial = StandingPushMix(env,self.mass,self.link,settings.get('spatial',{}))
+            self.loaded_steps = LoadedStandingSteps(self.mass,env.dt)
 
     def _sample(self, ids, interval=(0., 1.)):
         low, high = interval
@@ -148,6 +156,9 @@ class PushRecovery:
         self.enabled[ids] = enabled
         self.delay[ids] = self._sample(ids, self.settings['initial_delay_seconds'])
         self.remaining[ids] = 0.
+        if self.spatial is not None:
+            self.spatial.reset(ids)
+            self.loaded_steps.reset(ids)
         if self.side_focus or self.fore_aft_rehearsal:
             self.protected_fore_aft[ids] = False
             self.side_axis[ids] = 0.
@@ -164,6 +175,12 @@ class PushRecovery:
 
     def resample_weak_commands(self, ids, on_reset):
         env = self.env
+        if self.standing_only:
+            env.commands[ids] = 0.
+            env.unified_command_hold[ids] = env.max_episode_length*env.dt
+            if on_reset:
+                env.continuous_ref_commands[ids] = 0.
+            return
         targeted = ids[self.enabled[ids] & (self._sample(ids) < self.settings['weak_command_probability'])]
         choices = (self._sample(targeted) < .5).long()
         if self.left_step_focus_fraction:
@@ -268,11 +285,15 @@ class PushRecovery:
                                                        self._sample(ids), self._sample(ids))
         if self.extreme_probability or self.side_bands is not None:
             self.stats[13] += extreme.sum()
-        strength = (self.mass[ids] * env.cfg['physics_hz'] * impulse)[:, None] * direction
-        if self.shape_fraction:
-            self.waveform_force[ids] = strength
+        if self.spatial is not None:
+            impulse = self.spatial.begin(ids,impulse,angle,self._sample)
+            self.loaded_steps.reset(ids)
         else:
-            self._apply_single(ids, strength)
+            strength = (self.mass[ids] * env.cfg['physics_hz'] * impulse)[:, None] * direction
+            if self.shape_fraction:
+                self.waveform_force[ids] = strength
+            else:
+                self._apply_single(ids, strength)
         self.delay[ids] = self._sample(ids, self.settings['repeat_delay_seconds'])
         self.remaining[ids] = self.window
         if self.steps is not None:
@@ -302,6 +323,8 @@ class PushRecovery:
         self.env.robot.apply_forces_and_torques_at_position(self.forces, None, None, self.env.ids, True)
 
     def apply_substep(self):
+        if self.spatial is not None:
+            self.spatial.apply()
         if self.shape_fraction:
             weight = self.waveforms[self.waveform_id, self.waveform_tick]
             self.forces[:, self.link, :2] = self.waveform_force * weight[:, None]
@@ -361,6 +384,9 @@ class PushRecovery:
             excess_velocity = (env.link_vel[..., :2] * self.mass_weights).sum(dim=1) - reference_velocity[:, :2]
         speed = excess_velocity.norm(dim=-1)
         offset = .23 * excess_velocity / speed.clamp_min(1.)[:, None]
+        if self.standing_only:
+            offset = excess_velocity * .30
+            offset = offset * (.46/offset.norm(dim=-1).clamp_min(.46))[:,None]
         capture_point = capture_origin + offset
         distance = (feet[:, :, :2] - capture_point[:, None]).norm(dim=-1)
         gain = ((distance.flip((1,)) - distance) / .20).clamp(0., 1.)
@@ -368,7 +394,15 @@ class PushRecovery:
         self.stats[16] += corrective.sum()
         quality, foot = (gain * corrective).max(dim=1)
         landing_reward = self.steps['landing_bonus'] * quality
-        if self.capture_support:
+        if self.standing_only:
+            age = self.window - self.remaining
+            caught_reward, caught, loaded_braking = self.loaded_steps.reward(
+                active,age,landed,gain,speed,normal_force)
+            landing_reward = self.steps['landing_bonus'] * caught_reward + self.standing_brake_weight * loaded_braking
+            self.stats[19] += (caught & (self.loaded_steps.paid == 1)).sum()
+            self.stats[20] += (caught & (self.loaded_steps.paid > 1)).sum()
+            self.stats[23] += (loaded_braking > 0.).sum()
+        elif self.capture_support:
             age = self.window - self.remaining
             first = (quality > 0.) & (self.first_foot < 0) & (age <= 1.0)
             next_step = (active & (self.first_foot >= 0) & ~self.second_paid
@@ -407,7 +441,8 @@ class PushRecovery:
         torso = env.poses[:, self.link, 3:]
         tilt_cost = ((2 * torso[:, :2].square().sum(-1) - .08) / .20).clamp(0., 1.)
         rotation_cost = ((env.link_vel[:, self.link, 3:5].norm(dim=-1) - 1.3) / 3.).clamp(0., 1.)
-        settling = ((self.window - self.remaining - .20) / .45).clamp(0., 1.)
+        delay, ramp = (.45,.85) if self.standing_only else (.20,.45)
+        settling = ((self.window - self.remaining - delay) / ramp).clamp(0., 1.)
         torso_cost = self.steps['trunk_weight'] * (.7 * tilt_cost + .3 * rotation_cost) * settling
         return torch.where(active, landing_reward - torso_cost * env.dt, 0.)
 
@@ -463,4 +498,6 @@ class PushRecovery:
             result['standing_shaped_profile_counts'] = dict(zip(tuple(PROFILES)[1:], map(int, self.waveform_counts.tolist())))
         if self.side_bands is not None:
             result['standing_band_counts'] = self.side_bands.summary()
+        if self.spatial is not None:
+            result.update(self.spatial.summary())
         return result

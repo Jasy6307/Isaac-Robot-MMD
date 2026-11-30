@@ -1,6 +1,6 @@
 # Isaac-Robot-MMD
 
-二次元角色实时预览和录像现默认采用独立的 `--look mmd-toon`（第 8 版）赛璐璐微调外观（环境光 75%、角色亮度 88%、刘海阴影 65%、暖色脸部塑形与细描边），地面保持原版。参数、入口及历史模式复现见 [角色外观说明](source/pmx_prototype/README.md)。
+二次元角色实时预览和录像默认使用共享的 `--look mmd-toon` 赛璐璐外观，地面沿用场景原版材质。当前参数、入口及历史模式复现见 [角色外观说明](source/pmx_prototype/README.md)。
 
 
 在 **NVIDIA Isaac Sim / Isaac Lab** 中，将 **MMD/VMD 骨骼动作** 重定向到 **宇树 G1（29 DOF + O6 手）**，并完成回放调试、参考数据集录制与 RL 跟踪训练。
@@ -104,6 +104,9 @@ G1 链路围绕三个入口脚本组织（见下节），由环境注册、重�
 | **1** | `g1-train` | [g1_vmd_1_train.py](source/train_workflow/g1_vmd_1_train.py) | 读取 H5 训练 PPO 策略，支持续训和自动验收 |
 | **2** | `g1-eval` | [g1_vmd_2_eval.py](source/train_workflow/g1_vmd_2_eval.py) | 加载 checkpoint，在仿真中播放并统计相对 H5 的跟踪误差 |
 
+G1 舞蹈、爱音走跑和抗扰的新训练默认使用 **24576 并行、每环境每轮 24 个控制步、6 个 PPO 小批量**，每轮采集 589,824 条样本，每个小批量有 98,304 条。周期验收默认在累计完成 500、1000、1500 等轮次时进行。
+
+G1 舞蹈默认按验收从短片段切换到长片段和整段训练。整段验收连续达标后自动结束并导出 best。显式传入 `--max_iterations` 可使用固定预算课程。
 
 ```text
 VMD / CSV  ──►  g1_vmd_0_replay  ──►  H5  ──►  g1_vmd_1_train  ──►  checkpoint
@@ -208,7 +211,7 @@ Copy-Item source/train_workflow/dances_config.example.yaml source/train_workflow
 
 ```powershell
 python sim_main.py --mode g1-replay
-python sim_main.py --mode g1-train --num_envs 2048 --viz none --dance ji_le_jing_tu --num_steps_per_env 48 --self_collisions --pd_profile deploy --auto_motion_feedback
+python sim_main.py --mode g1-train --viz none --dance ji_le_jing_tu --self_collisions --pd_profile deploy --auto_motion_feedback
 python sim_main.py --mode g1-eval --num_envs 1 --dance ji_le_jing_tu
 ```
 

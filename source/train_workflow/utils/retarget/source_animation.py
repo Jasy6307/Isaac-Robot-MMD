@@ -9,7 +9,7 @@ import uuid
 from source.paths import resolve_dance_asset
 
 ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_PMX = ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'
+DEFAULT_PMX = ROOT/'media/anon/Anon Chihaya.pmx'
 DEFAULT_ASSET = ROOT/'output/pmx_prototype/character.usdc'
 
 

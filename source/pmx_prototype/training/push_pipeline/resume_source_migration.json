@@ -3,12 +3,80 @@
     "train_anon_push_recovery.py": "4b70b82a5e1d268dcf5ce6f2d076a9acb5881817971d83a79902e646324245a5",
     "train_anon_push_full.py": "e0ce86ac7e0c3cb9a76069e0a2ea7f9b0c9acae3c2809f0f1d3cdee6b579ce51",
     "training/push_pipeline/fit_lateral_demonstrations.py": "9d2cd74c253554cc7ab7f2a92fab94f3e85f4cfbaaffcbc915ce7f83e522613e",
-    "training/push_pipeline/pack_standing.py": "f661f1ad2db415c0ae9676cf4a1917361a2be9b2085125682124a078997a76bc"
+    "training/push_pipeline/pack_standing.py": "f661f1ad2db415c0ae9676cf4a1917361a2be9b2085125682124a078997a76bc",
+    "module_locations.json": "b9a31714e8cef9617fe1374bb8732f1df84ab1d1d0e378d33ad76f3493fe38b7"
   },
   "after": {
     "training/push_pipeline/campaign.py": "1f32c233af9d214f49c584e0405c133e86320e08f7c686c6bce22135bd3d132b",
     "train_anon_push_full.py": "ab268d544eaa337e4398ed19f3479e9210488b2177fa1566af6aa7c18cc48c57",
     "training/push_pipeline/fit_lateral_demonstrations.py": "bf6037cbb0c40837a21a42a35d320608aac9fb82ad5770011bc1c3bc2954eab0",
-    "training/push_pipeline/pack_standing.py": "16e279f6890b78eeef0d6a0420be7d19deecb4c5b6408336c66e27efc48fbc6b"
+    "training/push_pipeline/pack_standing.py": "16e279f6890b78eeef0d6a0420be7d19deecb4c5b6408336c66e27efc48fbc6b",
+    "module_locations.json": "612fa8b713d507abffe995a4165cfcec7e2eda6c509cfc0814dcfa6bdb54a9d1"
+  },
+  "anon_media_rename": {
+    "old_pmx": "media/\u5343\u65e9\u7231\u97f3_by_\u5c0f\u9ea6\u5f25\u671b/Anon Chihaya.pmx",
+    "new_pmx": "media/anon/Anon Chihaya.pmx",
+    "before": {
+      "training/push_pipeline/campaign.py": "1f32c233af9d214f49c584e0405c133e86320e08f7c686c6bce22135bd3d132b",
+      "training/push_pipeline/prepare_and_bake.py": "7daec3c6562493e8a84eda08fcb9596fe1bf1a5d60c7e1c59dcc0705dd832a5b"
+    },
+    "after": {
+      "training/push_pipeline/campaign.py": "2e196112a27f1a6696c1bb38feba66da6952b105f5a8ba752a30ddbca05d273f",
+      "training/push_pipeline/prepare_and_bake.py": "d7f59540f9cb2ec39e4f48dbd369733f4bc100073796fb6f3271cb41d084a48f"
+    }
+  },
+  "mixed4_standalone": {
+    "before": {
+      "train_anon_push_full.py": "ab268d544eaa337e4398ed19f3479e9210488b2177fa1566af6aa7c18cc48c57",
+      "training/push_pipeline/campaign.py": "2e196112a27f1a6696c1bb38feba66da6952b105f5a8ba752a30ddbca05d273f",
+      "configs/training/unified/push_recovery_mixed4.json": "ff2bafad5ace4fe99e4767f33cc535ed14361560d48ab01886ed04604416941c",
+      "configs/training/unified/push_recovery_corrective_steps.json": "5e17acf98814a4e6f29bd06a01b02849577572a9af55c05290e29adf8f5a821a",
+      "configs/training/unified/push_recovery_frozen_adapter.json": "08ba4a87e56b0d455f1a57783cb7ff73b7f75a0f115b3cfc9fc70385475a6930",
+      "configs/training/unified/push_recovery_full.json": "7738cbfe3d3c50b61181c1d6cd7dfa2ceec5d524a3d4ad9375c9f8c280b12ffc",
+      "configs/training/unified/push_recovery_pilot.json": "e9e4085461f07ee1733e5f40d58872a23d4276292c13ff0b52970df5e838df7f",
+      "configs/training/unified/push_recovery_round3.json": "3a2e34be66f0d6c798c279e7c7e147655641b59527dca877a81509712cfed088",
+      "configs/training/unified/push_recovery_round4.json": "dd6a4708a02a24485224276361fb5c28c69a9a1677e7d14808399007457ab9a8",
+      "configs/training/unified/push_recovery_tracking.json": "8813e579673f85517441d2f67d04cb2b611169f2d6574afa80b95b529f5a630d"
+    },
+    "after": {
+      "train_anon_push_full.py": "3c0380ebed883e2575c4b1d781c20e50fe17c886d344b2a034d0715498553960",
+      "training/push_pipeline/campaign.py": "69b4fb049dff66f7bf184c6d2dbe854ff0c6cbff77dd653f3228769f6c1cf084",
+      "configs/training/unified/push_recovery_mixed4.json": "faf92226b660cc1f90b68208543e00c58822671f447cd5697b3997033da3b510"
+    }
+  },
+  "training_defaults": {
+    "before": {
+      "train_anon_locomotion.py": "2064e7d0c60289b600a71752aa20e80cdd42603657ba0c7c88a91a3c51da7653",
+      "train_anon_push_full.py": "3c0380ebed883e2575c4b1d781c20e50fe17c886d344b2a034d0715498553960",
+      "train_anon_standing_push.py": "e7c7cda79e2fe7820003d4e6eec65b4680bc718f13f54d50095644a8c815fc3c",
+      "train_anon_standing_amp.py": "c6d5cf8b41909b2cbdd87d8c3548f080f1eecf8939954abf54cb8c8010094057",
+      "training/push_pipeline/campaign.py": "c1bc9a7188d122dfdde84efa7384b89333311626758db368fc84233a585a3981"
+    },
+    "after": {
+      "train_anon_locomotion.py": "586e681a60bc422401d469cad9594ad3cb36577fd40f9f262e4cb6796182ec0c",
+      "train_anon_push_full.py": "376375332dd7ce4a1f4a50bfce3665df9a48ab4983c54e992f1a184577f1afcc",
+      "train_anon_standing_push.py": "b604d2a7ee6132a1f22fd693e717afe0e5c19cf4ba3da48901db8ff02b1cb8bc",
+      "train_anon_standing_amp.py": "876c49e976dc69f78f6bbde1e1b3737d765f4a76aa3b7ef22bf751edc5610e24",
+      "training/push_pipeline/campaign.py": "3de7cbb9c1fd9eaa0bc9dbe080805ee09e1330042f3bea0829216442bcd532b6",
+      "training/ppo_defaults.py": "84f9637c989b03ea9b63892482526d9e69e5e093792449a137f91ff927762627"
+    }
+  },
+  "rollout_24": {
+    "before": {
+      "train_anon_locomotion.py": "586e681a60bc422401d469cad9594ad3cb36577fd40f9f262e4cb6796182ec0c",
+      "train_anon_push_full.py": "376375332dd7ce4a1f4a50bfce3665df9a48ab4983c54e992f1a184577f1afcc",
+      "train_anon_standing_push.py": "b604d2a7ee6132a1f22fd693e717afe0e5c19cf4ba3da48901db8ff02b1cb8bc",
+      "train_anon_standing_amp.py": "876c49e976dc69f78f6bbde1e1b3737d765f4a76aa3b7ef22bf751edc5610e24",
+      "training/push_pipeline/campaign.py": "3de7cbb9c1fd9eaa0bc9dbe080805ee09e1330042f3bea0829216442bcd532b6",
+      "training/ppo_defaults.py": "84f9637c989b03ea9b63892482526d9e69e5e093792449a137f91ff927762627"
+    },
+    "after": {
+      "train_anon_locomotion.py": "02886d18b7030d4143670d4cb659fe22ca1c05342d2708ce5b9b4421382e5bf8",
+      "train_anon_push_full.py": "e0d3c456a7ad616c3c3cabc1babf5acd27021728a2fd14784f214f50b1e20586",
+      "train_anon_standing_push.py": "5cf2c5918bb90519fa0f1955469570f39e13816afd37d0129d56cbf773b27717",
+      "train_anon_standing_amp.py": "a8b6ed82a6f7daacc21815b31e4b0dc50d126a89e677bdf54ead37cd37be1529",
+      "training/push_pipeline/campaign.py": "7436ca3df6f1b6b08ed8968ab39844d59434aa96202d35ffa12bd5dec940260f",
+      "training/ppo_defaults.py": "c7076b9c59f402e4101cba604a0e9c57a5418168d582100597a09bba69a1bd0a"
+    }
   }
 }

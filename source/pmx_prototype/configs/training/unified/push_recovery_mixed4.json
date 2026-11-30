@@ -4,18 +4,56 @@
     "iterations": 731,
     "seed": 42,
     "settings": {
-      "train_freeze_obs_normalization": true,
+      "train_retention_weight": 3.75,
+      "train_retention_steps": 3,
+      "train_retention_batch_size": 1536,
+      "train_retention_clean_only": true,
+      "train_retention_lateral_weight": 4.0,
+      "train_leg_std": 0.088,
       "train_push_recovery": {
+        "episode_probability": 0.5,
         "weak_command_probability": 0.46,
+        "challenge_probability": 0.46,
+        "weak_challenge_probability": 0.65,
         "weak_direction_bias": 0.22,
-        "light_m_s": [0.025, 0.175],
-        "challenge_m_s": [0.125, 0.40],
-        "extreme_m_s": [0.40, 0.55],
-        "extreme_probability": 0.20,
+        "left_step_focus_fraction": 0.22,
+        "light_m_s": [
+          0.025,
+          0.175
+        ],
+        "challenge_m_s": [
+          0.125,
+          0.4
+        ],
+        "extreme_m_s": [
+          0.4,
+          0.55
+        ],
+        "extreme_probability": 0.2,
+        "initial_delay_seconds": [
+          2.0,
+          4.0
+        ],
+        "repeat_delay_seconds": [
+          4.25,
+          6.5
+        ],
+        "recovery_window_seconds": 3.15,
+        "style_recovery_seconds": 1.8,
+        "style_floor": 0.55,
+        "recovery_balance_weight": 4.5,
+        "recovery_speed_scale_m_s": 0.2,
+        "recovery_fall_penalty": 5.5,
         "corrective_steps": {
-          "minimum_impulse_m_s": 0.22
-        }
-      }
+          "minimum_impulse_m_s": 0.22,
+          "reference_grace_seconds": 1.2,
+          "style_floor": 0.25,
+          "landing_bonus": 0.38,
+          "trunk_weight": 1.6
+        },
+        "learning_rate": 1.8e-05
+      },
+      "train_freeze_obs_normalization": true
     }
   },
   {
@@ -23,12 +61,70 @@
     "iterations": 1426,
     "seed": 64,
     "settings": {
+      "train_teacher_anchor_path": "",
+      "train_teacher_anchor_groups": [
+        0,
+        1,
+        2
+      ],
+      "train_teacher_anchor_lr": 4e-05,
+      "train_teacher_anchor_steps": 4,
+      "train_retention_weight": 8.0,
+      "train_retention_steps": 2,
+      "train_retention_batch_size": 2048,
+      "train_retention_clean_only": true,
+      "train_retention_lateral_weight": 4.0,
+      "train_leg_std": 0.0,
       "train_push_recovery": {
-        "challenge_m_s": [0.34, 0.59],
-        "extreme_m_s": [0.59, 0.75],
+        "episode_probability": 0.6,
+        "weak_command_probability": 0.59,
+        "challenge_probability": 0.53,
+        "weak_challenge_probability": 0.64,
+        "weak_direction_bias": 0.27,
+        "vulnerable_phase_boost": 0.18,
+        "forward_focus_fraction": 0.22,
+        "stand_focus_fraction": 0.2,
+        "left_step_focus_fraction": 0.12,
+        "light_m_s": [
+          0.12,
+          0.235
+        ],
+        "challenge_m_s": [
+          0.34,
+          0.59
+        ],
+        "extreme_m_s": [
+          0.59,
+          0.75
+        ],
         "extreme_probability": 0.28,
-        "learning_rate": 0.000015
-      }
+        "initial_delay_seconds": [
+          1.8,
+          3.6
+        ],
+        "repeat_delay_seconds": [
+          4.15,
+          6.4
+        ],
+        "recovery_window_seconds": 3.55,
+        "style_recovery_seconds": 2.0,
+        "style_floor": 0.55,
+        "recovery_balance_weight": 4.8,
+        "recovery_speed_scale_m_s": 0.18,
+        "recovery_fall_penalty": 5.5,
+        "corrective_steps": {
+          "minimum_impulse_m_s": 0.34,
+          "reference_grace_seconds": 1.45,
+          "style_floor": 0.28,
+          "landing_bonus": 0.52,
+          "trunk_weight": 1.6,
+          "capture_support": true
+        },
+        "learning_rate": 1.5e-05
+      },
+      "train_freeze_obs_normalization": true,
+      "train_upper_std_cap": 0.0,
+      "train_retention_mild_pushes": true
     }
   },
   {
@@ -36,15 +132,78 @@
     "iterations": 595,
     "seed": 101,
     "settings": {
-      "train_retention_fore_aft_pushes": false,
+      "train_teacher_anchor_path": "",
+      "train_teacher_anchor_groups": [
+        0,
+        1,
+        2
+      ],
+      "train_teacher_anchor_lr": 4e-05,
+      "train_teacher_anchor_steps": 4,
+      "train_retention_weight": 9.000000170948159,
+      "train_retention_steps": 2,
+      "train_retention_batch_size": 2048,
+      "train_retention_clean_only": true,
+      "train_retention_lateral_weight": 4.0,
+      "train_leg_std": 0.0,
       "train_push_recovery": {
-        "challenge_m_s": [0.30, 0.58],
-        "extreme_m_s": [0.58, 0.76],
-        "extreme_probability": 0.40,
+        "episode_probability": 0.86,
+        "weak_command_probability": 0.94,
+        "challenge_probability": 0.82,
+        "weak_challenge_probability": 0.66,
+        "weak_direction_bias": 0.0,
+        "vulnerable_phase_boost": 0.0,
+        "forward_focus_fraction": 0.01,
+        "stand_focus_fraction": 0.96,
+        "left_step_focus_fraction": 0.0,
+        "light_m_s": [
+          0.13,
+          0.235
+        ],
+        "challenge_m_s": [
+          0.3,
+          0.58
+        ],
+        "extreme_m_s": [
+          0.58,
+          0.76
+        ],
+        "extreme_probability": 0.4,
+        "initial_delay_seconds": [
+          1.75,
+          4.8
+        ],
+        "repeat_delay_seconds": [
+          4.45,
+          6.0
+        ],
+        "recovery_window_seconds": 3.6,
+        "style_recovery_seconds": 2.05,
+        "style_floor": 0.55,
+        "recovery_balance_weight": 6.5,
+        "recovery_speed_scale_m_s": 0.23,
+        "recovery_fall_penalty": 7.0,
+        "corrective_steps": {
+          "minimum_impulse_m_s": 0.34,
+          "reference_grace_seconds": 1.65,
+          "style_floor": 0.17,
+          "landing_bonus": 1.0,
+          "trunk_weight": 1.7,
+          "capture_support": true,
+          "standing_brake_weight": 3.5000000854740794
+        },
+        "learning_rate": 1.65e-05,
         "standing_side_fraction": 0.45,
         "standing_fore_aft_fraction": 0.45,
-        "learning_rate": 0.0000165
-      }
+        "standing_left_fraction": 0.5,
+        "standing_side_spread_deg": 8.000001282111192,
+        "standing_shaped_fraction": 0.0,
+        "standing_side_landing_weight": 1.0500000683792636
+      },
+      "train_freeze_obs_normalization": true,
+      "train_upper_std_cap": 0.0,
+      "train_retention_mild_pushes": true,
+      "train_retention_fore_aft_pushes": false
     }
   },
   {
@@ -52,23 +211,183 @@
     "iterations": 2350,
     "seed": 337,
     "settings": {
+      "train_teacher_anchor_path": "",
+      "train_teacher_anchor_groups": [
+        0,
+        1,
+        2
+      ],
+      "train_teacher_anchor_lr": 4e-05,
+      "train_teacher_anchor_steps": 4,
+      "train_retention_weight": 11.0,
+      "train_retention_steps": 2,
+      "train_retention_batch_size": 2048,
+      "train_retention_clean_only": true,
+      "train_retention_lateral_weight": 4.0,
+      "train_leg_std": 0.0,
       "train_push_recovery": {
-        "extreme_probability": 0.30,
+        "episode_probability": 0.86,
+        "weak_command_probability": 0.94,
+        "challenge_probability": 0.82,
+        "weak_challenge_probability": 0.66,
+        "weak_direction_bias": 0.0,
+        "vulnerable_phase_boost": 0.0,
+        "forward_focus_fraction": 0.01,
+        "stand_focus_fraction": 0.96,
+        "left_step_focus_fraction": 0.0,
+        "light_m_s": [
+          0.13,
+          0.235
+        ],
+        "challenge_m_s": [
+          0.43,
+          0.82
+        ],
+        "extreme_m_s": [
+          0.82,
+          1.1199999999999999
+        ],
+        "extreme_probability": 0.3,
+        "initial_delay_seconds": [
+          1.75,
+          4.8
+        ],
+        "repeat_delay_seconds": [
+          4.45,
+          6.0
+        ],
+        "recovery_window_seconds": 3.6,
+        "style_recovery_seconds": 2.05,
+        "style_floor": 0.55,
+        "recovery_balance_weight": 6.5,
+        "recovery_speed_scale_m_s": 0.23,
+        "recovery_fall_penalty": 7.0,
+        "corrective_steps": {
+          "minimum_impulse_m_s": 0.34,
+          "reference_grace_seconds": 1.65,
+          "style_floor": 0.17,
+          "landing_bonus": 1.0,
+          "trunk_weight": 1.7,
+          "capture_support": true,
+          "standing_brake_weight": 4.5
+        },
+        "learning_rate": 1.35e-05,
+        "standing_side_fraction": 0.8,
+        "standing_fore_aft_fraction": 0.14,
+        "standing_left_fraction": 0.36,
+        "standing_side_spread_deg": 23.0,
+        "standing_shaped_fraction": 0.52,
+        "standing_side_landing_weight": 1.85,
+        "standing_waveform_mix": {
+          "sustained": 0.18,
+          "ramp": 0.64,
+          "double": 0.18
+        },
+        "standing_contact_reward": {
+          "reach_weight": 1.95,
+          "load_weight": 4.2,
+          "early_capture_weight": 3.0,
+          "followup_weight": 3.2
+        },
         "standing_side_bands": {
           "left": {
-            "impulse": {"challenge_m_s": [0.45, 0.79], "extreme_probability": 0.24},
-            "sustained": {"challenge_m_s": [0.45, 0.79], "extreme_probability": 0.24},
-            "ramp": {"challenge_m_s": [0.45, 0.79], "extreme_probability": 0.24},
-            "double": {"challenge_m_s": [0.45, 0.79], "extreme_probability": 0.24}
+            "impulse": {
+              "challenge_m_s": [
+                0.45,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                1.115
+              ],
+              "extreme_probability": 0.24
+            },
+            "sustained": {
+              "challenge_m_s": [
+                0.45,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                1.115
+              ],
+              "extreme_probability": 0.24
+            },
+            "ramp": {
+              "challenge_m_s": [
+                0.45,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                1.115
+              ],
+              "extreme_probability": 0.24
+            },
+            "double": {
+              "challenge_m_s": [
+                0.45,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                1.058
+              ],
+              "extreme_probability": 0.24
+            }
           },
           "right": {
-            "impulse": {"challenge_m_s": [0.42, 0.812], "extreme_probability": 0.24},
-            "sustained": {"challenge_m_s": [0.42, 0.79], "extreme_probability": 0.24},
-            "ramp": {"challenge_m_s": [0.42, 0.79], "extreme_probability": 0.24},
-            "double": {"challenge_m_s": [0.42, 0.79], "extreme_probability": 0.24}
+            "impulse": {
+              "challenge_m_s": [
+                0.42,
+                0.812
+              ],
+              "extreme_m_s": [
+                0.812,
+                0.908
+              ],
+              "extreme_probability": 0.24
+            },
+            "sustained": {
+              "challenge_m_s": [
+                0.42,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                0.958
+              ],
+              "extreme_probability": 0.24
+            },
+            "ramp": {
+              "challenge_m_s": [
+                0.42,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                0.958
+              ],
+              "extreme_probability": 0.24
+            },
+            "double": {
+              "challenge_m_s": [
+                0.42,
+                0.79
+              ],
+              "extreme_m_s": [
+                0.79,
+                0.908
+              ],
+              "extreme_probability": 0.24
+            }
           }
         }
-      }
+      },
+      "train_freeze_obs_normalization": true,
+      "train_upper_std_cap": 0.0,
+      "train_retention_mild_pushes": true,
+      "train_retention_fore_aft_pushes": true
     }
   }
 ]

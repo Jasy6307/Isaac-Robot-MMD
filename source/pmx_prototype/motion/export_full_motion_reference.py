@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 import torch
-from full_motion_reference import FullMotionReference
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
 
 ROOT=PROJECT_ROOT
 folder=ROOT/'output/anon_locomotion/full_motion'

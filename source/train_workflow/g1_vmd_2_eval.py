@@ -39,7 +39,7 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 from source import sim_compat  # noqa: E402
-from source.train_workflow.task_ids import G1_TRAIN_TASK_ID, normalize_g1_train_task_id  # noqa: E402
+from source.train_workflow.task_ids import G1_TRAIN_TASK_ID  # noqa: E402
 from source.train_workflow.utils.checkpoints import checkpoint_search_roots, resolve_training_checkpoint  # noqa: E402
 from source.train_workflow.utils.motion.resolve import (  # noqa: E402
     infer_dance_name_from_motion_path,
@@ -69,7 +69,7 @@ parser.add_argument("--deployment_bundle", type=str, default=None,
                     help="Load a trusted single-file deployment bundle without reading H5.")
 parser.add_argument("--export_deployment_bundle", type=str, default=None,
                     help="Export checkpoint, current reference and effective configs, then exit.")
-parser.add_argument("--task", type=normalize_g1_train_task_id, choices=(G1_TRAIN_TASK_ID,),
+parser.add_argument("--task", choices=(G1_TRAIN_TASK_ID,),
                     default=G1_TRAIN_TASK_ID,
                     help="G1 dance tracking task (default). Deployment bundles use their embedded configuration.")
 parser.add_argument("--num_envs", type=int, default=16)
@@ -382,7 +382,6 @@ import carb  # noqa: E402
 import gymnasium as gym  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-import h5py  # noqa: E402
 
 from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 
@@ -2288,17 +2287,14 @@ def main() -> None:
                 has_hand_data=True,
                 fps=float(control_hz),
             )
-            write_hdf5_motion(str(out_path), motion)
-            with h5py.File(out_path, "a") as stream:
-                stream.attrs["record_baseline_joint_pos"] = baseline
-                stream.attrs["record_root_anchor_pos"] = anchor_pos
-                stream.attrs["record_root_anchor_quat_wxyz"] = anchor_quat
-                stream.attrs["retarget_mode"] = "policy"
-                stream.attrs["upper_body_retarget_method"] = "trained-policy-playback"
-                stream.attrs["lower_body_retarget_method"] = "trained-policy-playback"
-                stream.attrs["policy_checkpoint"] = os.path.abspath(resume_path)
-                stream.attrs["source_reference_h5"] = os.path.abspath(h5_path)
-                stream.attrs["rollout_seed"] = int(args_cli.seed if args_cli.seed is not None else -1)
+            write_hdf5_motion(str(out_path), motion, attributes=dict(
+                record_baseline_joint_pos=baseline, record_root_anchor_pos=anchor_pos,
+                record_root_anchor_quat_wxyz=anchor_quat, retarget_mode="policy",
+                upper_body_retarget_method="trained-policy-playback",
+                lower_body_retarget_method="trained-policy-playback",
+                policy_checkpoint=os.path.abspath(resume_path), source_reference_h5=os.path.abspath(h5_path),
+                rollout_seed=int(args_cli.seed if args_cli.seed is not None else -1),
+            ))
             print(f"[INFO] Exported policy pose replay: {out_path} ({len(poses)} frames)")
         if jump_diagnostics is not None:
             jump_diagnostics.close()

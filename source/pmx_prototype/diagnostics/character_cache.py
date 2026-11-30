@@ -24,7 +24,7 @@ def open_skeleton(path):
 def audit_cloth(args):
     from pxr import UsdGeom, Vt, Gf
     from scipy.spatial.transform import Rotation
-    from convert_pmx import read_pmx
+    from source.pmx_prototype.convert_pmx import read_pmx
     s, sk, c, q, names = open_skeleton(args.cache)
     bind = sk.GetBindTransformsAttr().Get()
     rest = np.array([x.ExtractTranslation() for x in bind])

@@ -14,8 +14,9 @@ from scipy.ndimage import gaussian_filter, maximum_filter
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from convert_pmx import read_pmx
-from diagnostics.replay_anon_secondary import sha256
+import source_layout
+from source.pmx_prototype.convert_pmx import read_pmx
+from source.pmx_prototype.diagnostics.replay_anon_secondary import sha256
 
 
 SCENES = ('stand', 'walk_before_stop', 'stop_after_walk', 'walk_backward', 'walk')
@@ -294,9 +295,9 @@ def prepare_reward(replay, geometry, y, z, shapes, frames, labels, pelvis, hands
 
 def validate_reward(settings, body, commands, phases, hands, hits, holdout, labels, config):
     import torch
-    from full_motion_reference import FullMotionReference
-    from training.hand_skirt_clearance import HandSkirtClearance
-    from unified_walk_run_reference import prepare, sample
+    from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
+    from source.pmx_prototype.training.hand_skirt_clearance import HandSkirtClearance
+    from source.pmx_prototype.motion.unified_walk_run_reference import prepare, sample
 
     reward = HandSkirtClearance(settings, 'cpu')
     pelvis = torch.from_numpy(body)

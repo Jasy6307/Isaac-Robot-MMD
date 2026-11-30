@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 
 def run(argv):
-    from anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT
-    from secondary_profiles import DEFAULT_SECONDARY_PROFILE,SKIRT_EDGE_STRIDES,SECONDARY_MODES,crowd_secondary_modes
+    from source.pmx_prototype.training.anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT
+    from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE,SKIRT_EDGE_STRIDES,SECONDARY_MODES,crowd_secondary_modes
     p=argparse.ArgumentParser(prog='inspect_anon_policy.py',description='Multi-character policy inspector')
     p.add_argument('--checkpoint',type=Path,default=DEFAULT_INSPECTOR_CHECKPOINT)
     p.add_argument('--characters',type=int,required=True,help='Characters in the shared scene (provided by the unified inspector)')
@@ -25,7 +25,7 @@ def run(argv):
     p.add_argument('--physics-threads',type=int,default=4,help='Threads per secondary worker')
     p.add_argument('--physics-detail',choices=SKIRT_EDGE_STRIDES,default='sparse',help='Skirt-edge proxy density (default: sparse)')
     p.add_argument('--frontend-task-threads',type=int,default=4,help='Kit task threads for the viewer (default: 4)')
-    p.add_argument('--pmx',type=Path,default=PROJECT_ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+    p.add_argument('--pmx',type=Path,default=PROJECT_ROOT/'media/anon/Anon Chihaya.pmx')
     p.add_argument('--steps',type=int,default=0,help='Finite 30 Hz control steps; 0 keeps the viewer open')
     p.add_argument('--headless',action='store_true')
     p.add_argument('--real-time',action=argparse.BooleanOptionalAction,default=True)
@@ -64,7 +64,7 @@ def run(argv):
     if min(a.video_width,a.video_height)<2 or a.video_width%2 or a.video_height%2:
         p.error('Video dimensions must be positive even integers')
     if a.record_video:
-        from anon_crowd_recording import find_ffmpeg
+        from source.pmx_prototype.runtime.anon_crowd_recording import find_ffmpeg
         find_ffmpeg()
         if a.record_video.exists():p.error('Choose a new video path; existing videos will not be overwritten')
     a.checkpoint=a.checkpoint.resolve()
@@ -74,10 +74,10 @@ def run(argv):
     a.output=(a.output or PROJECT_ROOT/'output/anon_locomotion/crowd'/f'{datetime.now():%Y%m%d_%H%M%S}_{os.getpid()}').resolve()
     if a.output.exists() and any(a.output.iterdir()):p.error('Choose a new empty output directory')
     a.output.mkdir(parents=True,exist_ok=True)
-    from anon_crowd_commands import RandomCrowdCommands,BodyPoseMapper
-    from anon_policy_transport import PolicyServer
-    from anon_secondary_stream import AnonSecondaryStream
-    from anon_startup_progress import StartupJournal
+    from source.pmx_prototype.training.anon_crowd_commands import RandomCrowdCommands,BodyPoseMapper
+    from source.pmx_prototype.training.anon_policy_transport import PolicyServer
+    from source.pmx_prototype.runtime.anon_secondary_stream import AnonSecondaryStream
+    from source.pmx_prototype.runtime.anon_startup_progress import StartupJournal
     import numpy as np
     started=time.perf_counter();journal=StartupJournal(a.output,'viewer',started=started)
     journal.mark('engine',f'Starting {a.characters} actors')
@@ -163,11 +163,11 @@ def run(argv):
         config=state['config'];links=state['links'];pelvis=links.index('pelvis')
         env_groups=state['collision_groups'];actor_paths=state['actor_paths'];body_stage_id=state['physics_stage_id']
         if not a.random_only:
-            from anon_crowd_inspector import CrowdInspector
-            from anon_policy_catalog import label_for
+            from source.pmx_prototype.training.anon_crowd_inspector import CrowdInspector
+            from source.pmx_prototype.training.anon_policy_catalog import label_for
             catalog={'crowd':dict(label=label_for('custom',config,a.checkpoint),checkpoint=str(a.checkpoint),available=True)}
             inspector=CrowdInspector(config,a.output,catalog,'crowd',a.render_fps,count=a.characters,
-                selected=a.controlled_character-1,actor_collisions=a.inter_character_collisions)
+                selected=a.controlled_character-1,actor_collisions=a.inter_character_collisions,link_names=links)
             if dock_task is not None and not dock_task.done():dock_task.cancel()
             panel.destroy();panel=None;status=inspector.crowd_status_label
         manifest=json.loads((Path(config['asset']).parent/'manifest.json').read_text(encoding='utf-8'))
@@ -176,7 +176,7 @@ def run(argv):
         journal.mark('assets');context=omni.usd.get_context();context.new_stage();stage=context.get_stage()
         UsdGeom.SetStageUpAxis(stage,'Z');UsdGeom.SetStageMetersPerUnit(stage,1.)
         animations=[];looks=[];faces=[]
-        from character_appearance import DefaultCharacterLook
+        from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
         for i in range(a.characters):
             pump(f'Preparing Anon {i+1}/{a.characters}: materials and skeleton')
             root=f'/World/Anon_{i:02d}'
@@ -257,7 +257,7 @@ def run(argv):
             stream.metadata=stream.receive(-1,True,
                 on_wait=lambda n=i:pump(f'Initializing hair/skirt physics: Anon {n+1}/{a.characters}'))
         if a.render_fps==60:
-            from anon_crowd_display import CrowdInterpolatedDisplay
+            from source.pmx_prototype.runtime.anon_crowd_display import CrowdInterpolatedDisplay
             from scipy.spatial.transform import Rotation
             display=CrowdInterpolatedDisplay(draw_interpolated)
         journal.mark('ready');startup_seconds=time.perf_counter()-started
@@ -267,11 +267,11 @@ def run(argv):
         trace=(a.output/'commands.jsonl').open('w',encoding='utf-8');loop_started=time.perf_counter()
         frame_deadline=loop_started
         if a.record_video:
-            from anon_crowd_recording import CrowdVideoRecorder
+            from source.pmx_prototype.runtime.anon_crowd_recording import CrowdVideoRecorder
             from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
             recorder=CrowdVideoRecorder(a.record_video,(width,height),a.output,radius=a.arena_radius)
         playback_started=True
-        from anon_crowd_pipeline import CrowdPlaybackPipeline
+        from source.pmx_prototype.training.anon_crowd_pipeline import CrowdPlaybackPipeline
         def plan_request(sequence,previous):
             nonlocal clock_start
             manual=inspector.next_request() if inspector is not None else None
@@ -287,6 +287,7 @@ def run(argv):
             request=dict(seq=sequence,commands=requested,reset=reset,reset_ids=reset_ids,controlled_actor=controlled,
                 push_character=manual.get('push_character',False) if manual is not None else False,
                 acceptance_inputs=bool(manual and manual.get('acceptance_inputs')),background_paused=paused)
+            if manual is not None and 'drag_force' in manual:request['drag_force']=manual['drag_force']
             if a.mixed_secondary:
                 request['secondary_modes']=crowd_secondary_modes(a.characters,controlled,a.secondary_mode,True,controlled_mode)
             return request

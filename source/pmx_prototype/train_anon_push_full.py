@@ -11,38 +11,11 @@ sys.path.insert(0, str(pipeline.WORKERS))
 from pack_standing import package
 
 
-RECIPE = pipeline.CONFIG/'push_recovery_full.json'
 MIXED_RECIPE = pipeline.CONFIG/'push_recovery_mixed4.json'
 FRONTIER_LEVELS = (.55, .60, .65, .70, .75, .80)
 WAVE_LEVELS = (.40, .45, .475, .49, .50, .51, .525, .5375, .55, .565, .575, .60,
                .625, .65, .675, .70, .725, .75, .80, .85, .90, .95, 1.0, 1.1)
 DIRECTIONS = ('left', 'right', 'front', 'back')
-
-
-def overlay(base, changes):
-    config = base.copy()
-    for key, value in changes.items():
-        config[key] = overlay(base.get(key, {}), value) if isinstance(value, dict) else value
-    return config
-
-
-def read_recipe():
-    recipe = pipeline.read(RECIPE)
-    config = pipeline.read(pipeline.CONFIG/pipeline.ADAPTER_PROFILE)
-    stages = {}
-    seen = set()
-    for group in ('higher', 'standing', 'lateral'):
-        stages[group] = []
-        for step in recipe[group]:
-            name = step['name']
-            if name in seen or step['iterations'] < 1 or 'train_retention_teacher_checkpoint' in step['settings']:
-                raise ValueError(f'Invalid training recipe stage {name}')
-            seen.add(name)
-            config = overlay(config, step['settings'])
-            stages[group].append({**step, 'settings':config})
-    if len(stages['standing']) != 2 or len(stages['lateral']) < 3 or not stages['higher']:
-        raise ValueError('Incomplete walking, standing or lateral training recipe')
-    return stages
 
 
 def require_checkpoint(folder):
@@ -51,29 +24,11 @@ def require_checkpoint(folder):
     return checkpoint
 
 
-def read_mixed_recipe(replay):
-    bases = {
-        'walk_run': pipeline.read(pipeline.CONFIG/pipeline.STRONG_PROFILE),
-        'waist_legs': replay['higher'][-1]['settings'],
-        'standing_support': replay['lateral'][0]['settings'],
-        'standing_lateral': replay['lateral'][-1]['settings'],
-    }
+def read_mixed_recipe():
     phases = pipeline.read(MIXED_RECIPE)
-    if [phase['name'] for phase in phases] != list(bases):
+    if [phase['name'] for phase in phases] != ['walk_run', 'waist_legs', 'standing_support', 'standing_lateral']:
         raise ValueError('The mixed course requires four ordered phases')
-    return [{**phase, 'settings': overlay(bases[phase['name']], phase['settings'])} for phase in phases]
-
-
-def moving_policy(campaign, baseline, num_envs, prefix_envs, stages):
-    policy = baseline
-    for name, config, updates, seed in pipeline.CURRICULUM:
-        policy = pipeline.train(campaign, name, policy, config, updates, seed, prefix_envs)
-    strong = pipeline.train(campaign, 'corrective_steps', policy, pipeline.STRONG_PROFILE, 180, 49, prefix_envs)
-    fitted = fit_moving_adapter(campaign, policy, strong)
-    online = pipeline.train(campaign, 'frozen_waist_legs', require_checkpoint(fitted/'strict'),
-                            pipeline.ADAPTER_PROFILE, 120, 64, prefix_envs, freeze=True)
-    teacher = speed_guard(campaign, online, require_checkpoint(fitted/'wider'))
-    return train_steps(campaign, stages, teacher, teacher, num_envs)
+    return phases
 
 
 def fit_moving_adapter(campaign, policy, strong):
@@ -127,12 +82,6 @@ def speed_guard(campaign, source, wider):
         require_checkpoint(work/'model')
 
     return require_checkpoint(campaign.stage('speed_guard', guard)/'model')
-
-
-def train_steps(campaign, stages, source, teacher, num_envs):
-    for step in stages:
-        source = train_phase(campaign, step, source, teacher, num_envs, freeze=True)
-    return source
 
 
 def train_phase(campaign, phase, source, teacher, num_envs, *, freeze):
@@ -193,20 +142,6 @@ def usable_frames(samples):
 
     with np.load(samples/'steps.npz') as data:
         return int((data['corrected'] & (data['frames'] <= 25)).sum())
-
-
-def standing_policy(campaign, moving, num_envs, stages):
-    standing_seed = require_checkpoint(campaign.stage(
-        'standing_seed', lambda work: package(moving, work/'model'))/'model')
-    standing = train_steps(campaign, stages['standing'], standing_seed, standing_seed, num_envs)
-    lateral = stages['lateral']
-    first = train_steps(campaign, lateral[:1], standing, standing, num_envs)
-    fitted, fixture = fit_standing_lateral(campaign, first)
-    teacher = require_checkpoint(fitted/'seed')
-    onset = train_steps(campaign, lateral[1:2], require_checkpoint(fitted/'fit_1.0'), teacher, num_envs)
-    idle_guarded = require_checkpoint(campaign.stage(
-        'idle_guard', lambda work: package(onset, work/'model', fixture))/'model')
-    return train_steps(campaign, lateral[2:], idle_guarded, teacher, num_envs)
 
 
 def fit_standing_lateral(campaign, first):
@@ -343,12 +278,8 @@ def video_shots(base, final):
     return picks
 
 
-def execute(campaign, baseline, num_envs, prefix_envs, course, stages, record_video):
-    if course == 'mixed4':
-        policy = mixed_policy(campaign, baseline, num_envs, stages)
-    else:
-        moving = moving_policy(campaign, baseline, num_envs, prefix_envs, stages['higher'])
-        policy = standing_policy(campaign, moving, num_envs, stages)
+def execute(campaign, baseline, num_envs, phases, record_video):
+    policy = mixed_policy(campaign, baseline, num_envs, phases)
     standard = pipeline.validate_candidate(campaign, 'final', policy)
     high = pipeline.read(campaign.stage('frontier_final', lambda work: frontier(work, policy))/'frontier.json')
     waves = pipeline.read(campaign.stage('shapes_final', lambda work: shape_results(work, policy))/'shapes.json')
@@ -357,11 +288,11 @@ def execute(campaign, baseline, num_envs, prefix_envs, course, stages, record_vi
         raise ValueError('The final checkpoint or acceptance inputs changed')
     accepted, checks, standing = targets(standard, high, waves)
     matched = accepted and all(checks.values())
-    report = dict(course=course, baseline=str(baseline), checkpoint=str(policy), accepted=accepted,
+    report = dict(course='mixed4', baseline=str(baseline), checkpoint=str(policy), accepted=accepted,
                   accepted_checkpoint=str(policy) if accepted else None, matches_round_15=matched,
                   target_checks=checks, standing_070=dict(recovered=standing, total=128),
                   standard=standard, frontier=high, waves=waves, video=None,
-                  num_envs=num_envs, prefix_num_envs=prefix_envs)
+                  num_envs=num_envs)
     path = campaign.root/'result.json'
     pipeline.write(path, report)
     if record_video:
@@ -369,11 +300,10 @@ def execute(campaign, baseline, num_envs, prefix_envs, course, stages, record_vi
         initial = pipeline.read(reference/'reference.json')
         if initial['checkpoint_inputs'] != pipeline.checkpoint_inputs(baseline):
             raise ValueError('The original policy changed after measuring video reference trials')
-        label = '四段混合课程' if course == 'mixed4' else '第十五轮课程'
         status = '通过保底验收' if accepted else '保底验收未通过'
         video = campaign.stage('video', lambda work: pipeline.make_video(
             work, initial, high, accepted, levels=FRONTIER_LEVELS, shot_selector=video_shots,
-            candidate_label=f'{label} · {status}'))
+            candidate_label=f'四段混合课程 · {status}'))
         receipt = pipeline.read(video/'video_validation.json')
         if receipt['sha256'] != pipeline.digest(video/'acceptance.mp4'):
             raise ValueError('The verified comparison video changed')
@@ -385,55 +315,44 @@ def execute(campaign, baseline, num_envs, prefix_envs, course, stages, record_vi
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--course', choices=('replay', 'mixed4'), default='replay',
-                        help='Replay the historical stages or run four fixed-mixture training phases')
+    parser.add_argument('--course', choices=('mixed4',), help=argparse.SUPPRESS)
     parser.add_argument('--baseline', type=Path, default=pipeline.DEFAULT_BASE, help='Unperturbed walk/run checkpoint')
-    parser.add_argument('--num-envs', type=int, default=8192, help='Parallel training environments (default: 8192)')
-    parser.add_argument('--prefix-num-envs', type=int, help='Override only the six foundation stages (historically 2048)')
+    parser.add_argument('--num-envs', type=int,
+                        help=f'Parallel training environments (new run default: {pipeline.DEFAULT_TRAIN_ENVS})')
     parser.add_argument('--output', type=Path, help='Fresh output directory or the existing directory for --resume')
     parser.add_argument('--resume', action='store_true', help='Reuse validated stages and retry the interrupted stage')
     parser.add_argument('--check', action='store_true', help='Validate inputs and print the run plan without starting Isaac Lab')
     parser.add_argument('--video', action=argparse.BooleanOptionalAction, default=True, help='Record one matched comparison after final acceptance')
     args = parser.parse_args()
-    if args.num_envs < 1 or (args.prefix_num_envs is not None and args.prefix_num_envs < 1):
-        parser.error('Parallel environment counts must be positive')
     if args.resume and not args.output:
         parser.error('--resume requires --output')
-    if args.course == 'mixed4' and args.prefix_num_envs is not None:
-        parser.error('--prefix-num-envs applies to the replay course')
+    root = (args.output or pipeline.ROOT/'output/anon_push_full'/datetime.now().strftime('%Y%m%d_%H%M%S')).resolve()
+    if args.resume and not (root/'progress.json').is_file():
+        parser.error(f'No existing run at {root}')
+    args.num_envs = pipeline.training_num_envs(args.num_envs, root if args.resume else None)
+    if args.num_envs < 1:
+        parser.error('--num-envs must be positive')
     baseline = args.baseline.resolve()
-    prefix_envs = args.prefix_num_envs or args.num_envs
-    stages = read_recipe()
-    if args.course == 'mixed4':
-        stages = read_mixed_recipe(stages)
+    phases = read_mixed_recipe()
     signature = pipeline.inputs(baseline, record_video=args.video)
-    for path in (Path(__file__), RECIPE, *(pipeline.SOURCE/'training'/f'{name}.py' for name in (
+    for path in (Path(__file__), MIXED_RECIPE, *(pipeline.SOURCE/'training'/f'{name}.py' for name in (
             'anon_lateral_actor', 'anon_lateral_support', 'anon_lateral_followup', 'anon_push_waveforms', 'anon_push_bands'))):
         signature[str(path.resolve())] = pipeline.digest(path)
-    signature.update(num_envs=args.num_envs, prefix_num_envs=prefix_envs, record_video=args.video)
-    if args.course == 'mixed4':
-        signature[str(MIXED_RECIPE.resolve())] = pipeline.digest(MIXED_RECIPE)
-        signature['course'] = args.course
+    signature.update(num_envs=args.num_envs, record_video=args.video, course='mixed4')
+    signature.update(pipeline.rollout_signature(root if args.resume else None))
     if args.check:
-        print(f'INPUTS_OK {baseline} course={args.course} prefix_envs={prefix_envs} envs={args.num_envs} video={args.video}')
-        if args.course == 'mixed4':
-            for phase in stages:
-                print(f'{phase["name"]}: {phase["iterations"]} PPO iterations (fixed mixture)')
-        else:
-            print('foundation: ' + ', '.join([stage[0] for stage in pipeline.CURRICULUM] +
-                                             ['corrective_steps', 'frozen_waist_legs']))
-            for name, group in stages.items():
-                print(f'{name}: {", ".join(step["name"] for step in group)}')
+        rollout_steps = signature.get('rollout_steps', pipeline.LEGACY_ROLLOUT_STEPS)
+        print(f'INPUTS_OK {baseline} course=mixed4 envs={args.num_envs} '
+              f'rollout_steps={rollout_steps} ppo_mini_batches={pipeline.default_mini_batches(args.num_envs, rollout_steps)} '
+              f'video={args.video}')
+        for phase in phases:
+            print(f'{phase["name"]}: {phase["iterations"]} PPO iterations (fixed mixture)')
         return 0
-    root = (args.output or pipeline.ROOT/'output/anon_push_full'/datetime.now().strftime('%Y%m%d_%H%M%S')).resolve()
-    if args.resume:
-        if not (root/'progress.json').is_file():
-            parser.error(f'No existing run at {root}')
-    else:
+    if not args.resume:
         root.mkdir(parents=True, exist_ok=False)
     with pipeline.exclusive_run(root):
         return execute(pipeline.Campaign(root, signature, args.resume), baseline, args.num_envs,
-                       prefix_envs, args.course, stages, args.video)
+                       phases, args.video)
 
 
 if __name__ == '__main__':

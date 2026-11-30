@@ -74,6 +74,9 @@ def main():
     manifest = json.loads(Path(metadata[0]['asset']).with_name('manifest.json').read_text(encoding='utf-8'))
     chapters = []
     scenes = {lane: dict(poses=[], velocity=[], camera_xy=[], arrow_xy=[]) for lane in LANES}
+    if all('foot_load_N' in trace for trace in traces):
+        for scene in scenes.values():
+            scene['foot_load_N'] = []
     full_pose_paths = []
     for clip_idx, trial in enumerate(a['trial_ids'].tolist()):
         onset = int(a['onset'][clip_idx])
@@ -104,6 +107,8 @@ def main():
             scenes[lane]['poses'].append(body[begin:])
             scenes[lane]['velocity'].append(trace['frames'][begin:end,clip_idx,:3])
             scenes[lane]['arrow_xy'].append(trace['force_direction_xy'][clip_idx])
+            if 'foot_load_N' in scenes[lane]:
+                scenes[lane]['foot_load_N'].append(trace['foot_load_N'][begin:end,clip_idx])
         full_pose_paths.append(pair_full)
         centers = (pair_full[0][begin:,pelvis,:2] + pair_full[1][begin:,pelvis,:2]) * .5
         # Match camera translation across both panels and avoid 30 Hz sway.
@@ -124,7 +129,7 @@ def main():
         settings = SimpleNamespace(output=files, quality=DEFAULT_SECONDARY_QUALITY, physics_threads=8,
             skirt_edge_stride=1, secondary_mode='full', secondary_profile=DEFAULT_SECONDARY_PROFILE,
             legacy_secondary_physics=False, reference_hair_compute=False, legacy_compute=False,
-            pmx=ROOT / 'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+            pmx=ROOT / 'media/anon/Anon Chihaya.pmx')
         stream = AnonSecondaryStream(settings, full_pose_paths[0][lane_index][0], manifest, links,
                                      SimpleNamespace(update=lambda: None))
         frames = 0

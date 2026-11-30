@@ -19,6 +19,7 @@ def scan(args):
     from scipy.sparse.csgraph import connected_components
     from pxr import Usd,UsdGeom,UsdPhysics
     from source.train_workflow.utils.motion.self_collision import G1CollisionModel,Joint,_quat_matrix
+    from source.train_workflow.utils.format.hdf5 import read_joint_channels
     from source.paths import resolve_dance_asset
     if args.h5:
         args.h5 = resolve_dance_asset(args.h5)
@@ -28,7 +29,8 @@ def scan(args):
     out.mkdir(parents=True,exist_ok=True);torch.set_num_threads(4)
     if args.stride<1:raise ValueError('--stride must be positive')
     with h5py.File(args.h5) as stream:
-     names=list(stream['joint_names'].asstr()[:]);q=stream['joint_pos_delta'][:]+stream.attrs['record_baseline_joint_pos'];fps=float(stream.attrs['fps'])
+     names, delta, fps = read_joint_channels(stream)
+     q = delta + stream.attrs['record_baseline_joint_pos']
     if q.ndim!=2 or q.shape[1]!=len(names) or not len(q) or not np.isfinite(q).all() or not np.isfinite(fps) or fps<=0:
      raise ValueError('Invalid finite H5 trajectory or sample rate')
     coordinates=np.arange(4*(len(q)-1)+1,dtype=float)/4

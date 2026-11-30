@@ -36,11 +36,11 @@ class DirectExportTests(unittest.TestCase):
                 np.testing.assert_array_equal(baseline,[.5])
                 return delta+.25,{'method':'test'}
             real=module.write_hdf5_motion
-            def write(path,motion):
+            def write(path,motion,**kwargs):
                 calls.append(path)
                 np.testing.assert_array_equal(motion.root_pos_delta,original.root_pos_delta)
                 np.testing.assert_allclose(motion.joint_pos_delta,original.joint_pos_delta+.25)
-                return real(path,motion)
+                return real(path,motion,**kwargs)
             with patch('source.train_workflow.utils.retarget.upper_body_export.solve_upper_body_arrays',side_effect=solve),patch.object(module,'write_hdf5_motion',side_effect=write):
                 out=r.write(upper_body_source_animation='source.usdc')
             self.assertEqual(len(calls),1)

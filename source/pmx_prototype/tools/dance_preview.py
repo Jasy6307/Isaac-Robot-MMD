@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT, config_path, resolve_source
-from secondary_profiles import SKIRT_EDGE_STRIDES
+from source.pmx_prototype.runtime.secondary_profiles import SKIRT_EDGE_STRIDES
 def dance_catalog():
     return json.loads(resolve_source('configs/playback/mutsumi_dances.json').read_text(encoding='utf-8'))
 
@@ -65,8 +65,10 @@ def main(argv=None, *, preset_only=False):
     parser.add_argument('--physics-detail', choices=SKIRT_EDGE_STRIDES, default='full', help='Experimental reduced skirt-edge collision proxies')
     parser.add_argument('--async-render',action='store_true',help='Experimental asynchronous rendering')
     parser.add_argument('--capture-frames',type=int,nargs='*',help=argparse.SUPPRESS)
+    parser.add_argument('--runtime-audit', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--startup-settle-seconds', type=float)
     parser.add_argument('--no-secondary-physics', action='store_true')
+    parser.add_argument('--vmd-expressions', type=Path, help='Apply facial morphs from the original dance VMD')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--headless', action='store_true', help=argparse.SUPPRESS)
@@ -94,13 +96,19 @@ def main(argv=None, *, preset_only=False):
         preset.update({key: value for key, value in item.items() if key != 'aliases'})
         preset['id'] = f'{args.model}_{name}'
     if args.model == 'anon':
-        preset['pmx'] = 'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'
+        preset['pmx'] = 'media/anon/Anon Chihaya.pmx'
         preset.pop('rig_data', None)
     resolution = args.resolution or preset['default_resolution']
     run_id = datetime.datetime.now().strftime('%Y%m%d_%H%M%S') + f'_{os.getpid()}'
     output = args.output or PROJECT_ROOT / ('output/mutsumi_playback' if preset_only else 'output/dance_playback') / preset['id'] / resolution / run_id
     values = playback_arguments(preset, resolution, output, args.render_fps or preset['default_render_fps'],
                                 args.startup_settle_seconds, args.no_secondary_physics)
+    if args.vmd_expressions is not None:
+        from source.paths import resolve_dance_asset
+        vmd = resolve_dance_asset(args.vmd_expressions)
+        if not vmd.is_file():
+            parser.error(f'VMD does not exist: {vmd}')
+        values += ['--vmd-expressions', str(vmd)]
     if args.physics_threads is not None:
         if args.physics_threads < 1:
             parser.error('--physics-threads must be positive')
@@ -113,6 +121,8 @@ def main(argv=None, *, preset_only=False):
         values += ['--interpolate-60']
     if args.capture_frames:
         values += ['--capture-frames',*(str(frame) for frame in args.capture_frames)]
+    if args.runtime_audit:
+        values += ['--runtime-audit']
     if args.music_sync_tolerance is not None:
         values += ['--music-sync-tolerance', str(args.music_sync_tolerance)]
     elif args.model == 'anon':

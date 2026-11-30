@@ -6,7 +6,7 @@ import math
 import torch
 from torch import nn
 
-from anon_lateral_actor import LateralRecoveryActor
+from source.pmx_prototype.training.anon_lateral_actor import LateralRecoveryActor
 
 
 class LateralContinuation(nn.Module):

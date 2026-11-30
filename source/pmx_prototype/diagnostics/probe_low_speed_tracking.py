@@ -31,8 +31,8 @@ def diagnose(env,runner,output,checkpoint):
     (output/'metadata.json').write_text(json.dumps(meta,indent=2))
     result=dict(training=False,cases=[],checkpoint_unchanged=False)
     start=time.perf_counter()
-    from unified_walk_run_reference import heading_velocity
-    from anon_locomotion_env import quat_rotate_inverse
+    from source.pmx_prototype.motion.unified_walk_run_reference import heading_velocity
+    from source.pmx_prototype.training.anon_locomotion_env import quat_rotate_inverse
     with torch.inference_mode():
         for name in [*models,*([] if args.no_nominal else ['nominal'])]:
             if name!='nominal':
@@ -92,7 +92,7 @@ if __name__=='__main__':
     parser.add_argument('--no-nominal',action='store_true',help='Validate fixed policies only; omit the zero-residual diagnostic')
     args=parser.parse_args()
     models=json.loads(args.models.read_text())
-    import evaluate_unified_walk_run
+    from source.pmx_prototype.diagnostics import evaluate_unified_walk_run
     evaluate_unified_walk_run.evaluate=diagnose
     sys.argv=[str(SOURCE/'train_anon_locomotion.py'),'--mode','eval','--headless','--num-envs','16',
         '--checkpoint',next(iter(models.values())),'--output',str(args.output),'--config-override',str(args.config_override)]

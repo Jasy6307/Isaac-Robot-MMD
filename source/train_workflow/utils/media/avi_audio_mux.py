@@ -6,21 +6,11 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 
 
-def _resolve_ffmpeg_exe() -> str | None:
-    exe = shutil.which("ffmpeg")
-    if exe:
-        return exe
-    try:
-        import imageio_ffmpeg
-
-        return str(imageio_ffmpeg.get_ffmpeg_exe())
-    except Exception:
-        return None
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 
 def mux_wav_into_avi(
@@ -44,7 +34,7 @@ def mux_wav_into_avi(
         print(f"[WARN] AVI mux skipped: WAV not found: {wav_in}")
         return video_in
 
-    ffmpeg = _resolve_ffmpeg_exe()
+    ffmpeg = find_ffmpeg(required=False)
     if ffmpeg is None:
         print(
             "[WARN] ffmpeg not found; AVI saved without audio. "

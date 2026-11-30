@@ -22,7 +22,7 @@ Girls 整段三列及片段五列统一走 `sim_main.py --mode compare-g1-pmx`�
 | 统一外观 | `appearance_defaults.py` → `character_appearance.py`；`character_semantics.py`、`bangs_shadow.py`、`cel_studio.mdl` |
 | 头发、裙摆物理 | `secondary_profiles.py`、`configs/physics/secondary_default.json` → `physx_secondary.py`；XPBD 实现在 `secondary_motion.py` |
 | 策略训练与播放 | `train_anon_lab.py`（Isaac Lab Direct）、`train_anon_locomotion.py`（可选后端）、`play_anon_policy.py`、`inspect_anon_policy.py`；详见 `ANON_LOCOMOTION.md` |
-| 单人／多人物行走验证 | 统一入口 `inspect_anon_policy.py` 默认单人；加 `--characters 4` 控制 1 人、其余 3 人随机行走，可切换控制对象。Lab Direct＋CPU，人物互碰默认关闭，保留独立发裙物理；实时预览默认 60 FPS 姿态插值，策略 30Hz、物理 120Hz；多人内部实现在 `runtime/anon_crowd_viewer.py`；详见 `ANON_LOCOMOTION.md` |
+| 单人／多人物走跑验证 | 统一入口 `inspect_anon_policy.py` 默认单人并加载统一走跑 V2。加 `--characters 4` 控制 1 人、其余 3 人随机行走，可切换控制对象。Lab Direct＋CPU，人物互碰默认关闭，使用独立发裙物理。实时预览默认 60 FPS 姿态插值，策略 30 Hz，物理 120 Hz。详见 `ANON_LOCOMOTION.md`。 |
 | 发裙物理档位 | 统一行走验证默认 `light`（light1），单人／多人均生效；可显式选择 `full`、`light2` 或更低预算的 `light3`。多人加 `--mixed-secondary` 时受控者默认 light、背景 light3，随控制对象自动交接；加 `--controlled-secondary-mode light2` 可调整前台。保留 120Hz、节点与碰撞覆盖。四人混合模式本机一分钟实测前台 light／light2 分别为 Solved 29.22／29.88Hz，均约 60 FPS 插值显示；对照与限制见 `ANON_LOCOMOTION.md` |
 | 物理角色构建 | `physical_character.py`、`build_anon_v3.py`（25 DOF）、`build_anon_v4.py`（31 DOF）；详见 `PHYSICAL_CHARACTER.md` |
 | 动作参考与处理 | `*_reference.py`、`build_*motion*.py`、`retarget_100style.py` 及平衡、平滑、审计脚本 |
@@ -50,14 +50,14 @@ Girls 整段三列及片段五列统一走 `sim_main.py --mode compare-g1-pmx`�
 统一列出和运行工具（仍在项目根目录执行）：
 
 ```powershell
-python source/pmx_prototype/pmx.py list
-python source/pmx_prototype/pmx.py diagnostics measure_gait_slip --help
-python source/pmx_prototype/pmx.py tools package_anon_policy --help
+python sim_main.py --mode pmx-diagnostics --help
+python sim_main.py --mode pmx-diagnostics measure_gait_slip --help
+python sim_main.py --mode pmx-tools package_anon_policy --help
 ```
 
-分类前缀可以省略，也可直接运行分类目录里的脚本。旧名称到新位置的完整映射见 `module_locations.json`；上文历史命令已改到对应分类路径。外部代码建议通过 `source.pmx_prototype.<原模块名>` 导入；独立脚本如使用原来的裸模块导入，先 `import source_layout` 初始化分类搜索路径。
+兼容入口 `pmx.py list` 从同一注册表列出工具。旧命令仍可带分类前缀，也可直接运行分类目录里的脚本。旧名称到新位置的映射见 `module_locations.json`。内部按实际分类导入，例如 `source.pmx_prototype.runtime.secondary_profiles`。`source_layout` 将旧平铺模块名、短分类名和裸模块名映射到对应实现。使用旧裸模块名的独立脚本仍先执行 `import source_layout`。
 
-共享源文件定位统一走 `resolve_source()`；源码快照由 `source_bundle.py` 解析本地依赖并保留分类目录，不会在复制时启动模拟器。v3/v4 继续复用同一个资产构建器，保留版本差异。JSON 参数已按用途迁入 `configs/`；MDL 资源保留原路径。配置参数内容不变，旧项目配置路径可由入口参数兼容解析。
+共享源文件定位统一走 `resolve_source()`。`source_bundle.py` 静态解析快照依赖并保留分类目录。独立发布包从自身目录解析 PMX 模块。v3/v4 继续复用同一个资产构建器，保留版本差异。JSON 参数已按用途迁入 `configs/`，MDL 资源保留原路径。旧项目配置路径可由入口参数兼容解析。
 
 统一测试入口：`python run_tests.py --suite cpu --area pmx`；需要本机角色、动作或策略文件的测试用 `--suite assets --area pmx`。依赖与报告说明见 [测试指南](../../TESTING.md)。旧的 `python -m unittest discover -s source/pmx_prototype/tests` 仍可用，但会尝试执行整个目录，不按依赖分层筛选。
 
@@ -132,7 +132,7 @@ PhysX `cloth` 模式可通过物理 profile 的 `appearance.hair_skirt_contacts=
 
 ```powershell
 cd I:\robot_isaac
-.\run_isaac61.bat source\pmx_prototype\convert_pmx.py "media\千早爱音_by_小麦弥望\Anon Chihaya.pmx"
+.\run_isaac61.bat source\pmx_prototype\convert_pmx.py "media\anon\Anon Chihaya.pmx"
 .\run_isaac61.bat source\pmx_prototype\view_character.py
 ```
 

@@ -17,9 +17,9 @@ import argparse
 from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as R
-from retarget_100style import Retarget,read_bvh
+from source.pmx_prototype.motion.retarget_100style import Retarget,read_bvh
 from scipy.optimize import least_squares
-from full_body_retarget import head_calibration,retarget_upper
+from source.pmx_prototype.motion.full_body_retarget import head_calibration,retarget_upper
 
 ROOT=PROJECT_ROOT
 
@@ -174,7 +174,7 @@ def main():
         return np.array(pp),np.array(rr)
     p,r=fk_all()
     if args.plant_feet:
-        from plant_mocap_feet import plant_feet
+        from source.pmx_prototype.motion.plant_mocap_feet import plant_feet
         desired=plant_feet(p[:,feet],r[:,feet],np.array(corners),contact,mean_velocity,dt)
         for k in range(count):
             original=q[k].copy();height=root[k,2];target_r=r[k,feet].copy()

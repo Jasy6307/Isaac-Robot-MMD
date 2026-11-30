@@ -10,8 +10,11 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 from pathlib import Path
 
 ROOT=PROJECT_ROOT
-DEFAULT_INSPECTOR_CHECKPOINT = (
+WALK_RUN_V1_CHECKPOINT = (
     ROOT / 'logs/rsl_rl/anon_locomotion/lab_direct_backward_start_continue_02409_to_10000_8192_20261124/scratch_010000.pt'
+)
+DEFAULT_INSPECTOR_CHECKPOINT = (
+    ROOT / 'output/anon_walk_run_scratch_right_phase_20261130/train/scratch_002334.pt'
 )
 PRESETS={
     'walk':ROOT/'output/anon_locomotion/release_v7_unified_walk_run_slip_refine/policy.pt',
@@ -21,8 +24,11 @@ LABELS={
 }
 
 def label_for(key,config,checkpoint):
-    if Path(checkpoint).resolve() == DEFAULT_INSPECTOR_CHECKPOINT.resolve():
-        return 'WALK + RUN | Iteration 10,000'
+    path = Path(checkpoint).resolve()
+    if path == DEFAULT_INSPECTOR_CHECKPOINT.resolve():
+        return 'WALK + RUN | V2'
+    if path == WALK_RUN_V1_CHECKPOINT.resolve():
+        return 'WALK + RUN | V1'
     if key in LABELS:return LABELS[key]
     if config.get('unified_walk_run'):return 'WALK + RUN | Unified 31 DOF'
     return 'CUSTOM | '+Path(checkpoint).parent.name

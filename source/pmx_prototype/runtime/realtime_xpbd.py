@@ -17,8 +17,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from pxr import Usd, UsdGeom, UsdSkel
 
-from convert_pmx import read_pmx
-from secondary_motion import njit, prepare_system, simulate
+from source.pmx_prototype.convert_pmx import read_pmx
+from source.pmx_prototype.runtime.secondary_motion import njit, prepare_system, simulate
 
 
 @njit(cache=True)

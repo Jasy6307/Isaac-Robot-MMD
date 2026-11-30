@@ -8,13 +8,18 @@ import sys
 import time
 
 ROOT=Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0,str(ROOT))
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_ROLLOUT_STEPS, DEFAULT_TRAIN_ENVS
+
 SOURCE=ROOT/'source/pmx_prototype'
-OUT=ROOT/'output/anon_locomotion/scratch_balanced_v2_20261117_8192'
-RUN=ROOT/'logs/rsl_rl/anon_locomotion/scratch_balanced_v2_20261117_8192'
+OUT=ROOT/'output/anon_locomotion/scratch_balanced_v2'
+RUN=ROOT/'logs/rsl_rl/anon_locomotion/scratch_balanced_v2'
 RECIPE=SOURCE/'configs/training/unified/low_speed_balanced_v2.json'
 MAXIMUM=6000
 BEFORE=88746.49679320009
-NUM_ENVS=8192
+NUM_ENVS=DEFAULT_TRAIN_ENVS
+ROLLOUT_STEPS=DEFAULT_ROLLOUT_STEPS
 RUN_TO_MAXIMUM=False
 
 
@@ -28,8 +33,8 @@ def acceptance_durations(config):
     if str(SOURCE) not in sys.path:
         sys.path.insert(0,str(SOURCE))
     from source_layout import SOURCE_DIR
-    from evaluate_unified_walk_run import LOW_SPEED_SECONDS,suite
-    from locomotion_acceptance import CURRENT_PROTOCOL,RESPONSE_STEADY_PROTOCOLS
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import LOW_SPEED_SECONDS,suite
+    from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL,RESPONSE_STEADY_PROTOCOLS
     protocol=config['unified_acceptance_protocol']
     idle_head=config.get('unified_idle_head_acceptance',protocol in RESPONSE_STEADY_PROTOCOLS)
     backward_walk=config.get('unified_eval_backward_walk',False)
@@ -57,6 +62,7 @@ def execute(stage,args,run=None):
 def learn(run,iterations,checkpoint=None,*,latest_protocol=False):
     config=OUT/('continuation_config.json' if checkpoint else 'config.json')
     arguments=[SOURCE/'train_anon_locomotion.py','--mode','train','--headless','--num-envs',str(NUM_ENVS),
+        '--num-steps-per-env',str(ROLLOUT_STEPS),
         '--iterations',str(iterations),'--seed','42','--run-dir',run,'--experiment-output',OUT/'acceptance',
         '--scratch-target','latest_unified',
         '--config-override',config]
@@ -74,8 +80,8 @@ def main(config=None):
     if config is None:
         config=read(RECIPE)
     durations=acceptance_durations(config)
-    from anon_scratch_validation import DEFAULT_ACCEPTANCE_INTERVAL
-    from locomotion_acceptance import CURRENT_PROTOCOL,RESPONSE_STEADY_PROTOCOLS
+    from source.pmx_prototype.training.anon_scratch_validation import DEFAULT_ACCEPTANCE_INTERVAL
+    from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL,RESPONSE_STEADY_PROTOCOLS
     protocol=config['unified_acceptance_protocol']
     assert protocol in RESPONSE_STEADY_PROTOCOLS
     latest=protocol==CURRENT_PROTOCOL
@@ -84,13 +90,13 @@ def main(config=None):
     write(OUT/'config.json',config)
     continuation=dict(config);continuation.pop('train_leg_std',None)
     write(OUT/'continuation_config.json',continuation)
-    files=['train_anon_locomotion.py','training/anon_scratch_validation.py','training/low_speed_commands.py',
+    files=['train_anon_locomotion.py','training/ppo_defaults.py','training/anon_scratch_validation.py','training/low_speed_commands.py',
         'training/locomotion_acceptance.py','training/command_plan.py','training/anon_imitation_env.py',
         'motion/unified_walk_run_reference.py','diagnostics/evaluate_unified_walk_run.py','diagnostics/evaluate_parallel_walk_run.py',
         'diagnostics/anon_acceptance_video.py','diagnostics/record_gait_diagnostic.py']
     hashes={name:hashlib.sha256((SOURCE/name).read_bytes()).hexdigest() for name in files}
     plan=dict(started_from_random_weights=True,pretrained_checkpoint=None,external_teacher=None,num_envs=NUM_ENVS,seed=42,
-        maximum_iterations=MAXIMUM,full_interval=DEFAULT_ACCEPTANCE_INTERVAL,steps_per_env_per_iteration=48,
+        maximum_iterations=MAXIMUM,full_interval=DEFAULT_ACCEPTANCE_INTERVAL,steps_per_env_per_iteration=ROLLOUT_STEPS,
         recipe=str(RECIPE),recipe_sha256=hashlib.sha256(RECIPE.read_bytes()).hexdigest(),source_hashes=hashes,
         asset=config.get('asset'),body_mass_profile=config.get('body_mass_profile'),
         acceptance_protocol=protocol,**durations,
@@ -120,6 +126,8 @@ def main(config=None):
         if (run/'stop.request').is_file():
             stopped=True
             accepted=bool(last and last['completed_iterations']==completed and last.get('combined_passed',last['passed']))
+            break
+        if completed==MAXIMUM and (last is None or last['completed_iterations']!=completed):
             break
         if last is None:
             raise RuntimeError(f'Training ended at iteration {completed} without a complete acceptance report')
@@ -160,7 +168,8 @@ def main(config=None):
         wall_seconds_including_setup=time.perf_counter()-launched,
         started_from_random_weights=True,configuration_unchanged=True,acceptance_protocol=protocol,
         initialization_audit=str(OUT/'acceptance/initialization_audit.json'),supplemental_history=attempts,
-        final_acceptance=last,recording_seconds=sum(read(p)['recording_seconds'] for p in video_summaries),
+        final_acceptance=last if last and last['completed_iterations']==completed else None,
+        last_scheduled_acceptance=last,recording_seconds=sum(read(p)['recording_seconds'] for p in video_summaries),
         acceptance_video_summaries=[str(p) for p in video_summaries])
     if BEFORE is not None:
         result['cumulative_training_seconds']=BEFORE+timing['experiment_training_seconds']

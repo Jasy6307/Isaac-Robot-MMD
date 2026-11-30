@@ -466,16 +466,6 @@ def compute_mmd_bone_world_pos_mmd(
     return (float(pos_w[0]) * s, float(pos_w[1]) * s, float(pos_w[2]) * s)
 
 
-def _bone_local_transform(
-    frame_data: dict[str, dict],
-    bone: str,
-    pos_scale: float,
-) -> tuple[tuple[float, float, float], list[float]]:
-    t_l, q_l = _bone_local_transform_raw(frame_data, bone)
-    s = float(pos_scale)
-    return (float(t_l[0]) * s, float(t_l[1]) * s, float(t_l[2]) * s), q_l
-
-
 def _raw_pos_to_meters(
     pos_raw: tuple[float, float, float],
     pos_scale: float,

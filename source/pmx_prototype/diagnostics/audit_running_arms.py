@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation as R
-from full_motion_reference import FullMotionReference
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--rollout',type=Path,required=True);p.add_argument('--reference',type=Path)
 p.add_argument('--output',type=Path,required=True);a=p.parse_args()

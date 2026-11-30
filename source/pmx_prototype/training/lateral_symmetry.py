@@ -96,7 +96,7 @@ def eligibility(env):
 
 def pivot_reference_phase_delta(motion, cfg):
     """Find the phase shift from the left reference to its right counterpart."""
-    from unified_walk_run_reference import sample
+    from source.pmx_prototype.motion.unified_walk_run_reference import sample
 
     phases = torch.arange(motion.count, device=motion.commands.device, dtype=torch.float32) / motion.count
     command = torch.zeros((motion.count, 3), device=phases.device)
@@ -110,7 +110,7 @@ def pivot_reference_phase_delta(motion, cfg):
 def rollout_metadata(env):
     metadata = {'mirror_eligible': eligibility(env)}
     if env.cfg.get('train_mirror_pivot_stop', False):
-        from low_speed_commands import pivot_stop_directions
+        from source.pmx_prototype.training.low_speed_commands import pivot_stop_directions
 
         if not hasattr(env, 'mirror_pivot_direction'):
             env.mirror_pivot_direction = pivot_stop_directions(env.cfg, env.ids)[:, None]

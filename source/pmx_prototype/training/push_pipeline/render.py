@@ -25,6 +25,7 @@ LANES = ('base', 'trained')
 PANEL = (17, 25, 38)
 ACCENTS = ((155, 205, 255), (157, 232, 186))
 ORANGE = (255, 186, 99)
+BLUE = (111, 215, 255)
 GREEN = (157, 232, 186)
 RED = (255, 162, 152)
 
@@ -50,7 +51,7 @@ def project(point, center, eye):
                      HEIGHT/2 - zoom*np.dot(relative, up)])
 
 
-def impulse_arrow(draw, center, eye, waist, impulse):
+def impulse_arrow(draw, center, eye, waist, impulse, color=ORANGE):
     direction = np.r_[impulse, 0.]
     waist = waist.astype(float) + np.array([0., 0., .09])
     start = project(waist - .64 * direction, center, eye)
@@ -63,8 +64,8 @@ def impulse_arrow(draw, center, eye, waist, impulse):
     normal = np.array([-unit[1], unit[0]])
     points = [end, end-22*unit+11*normal, end-22*unit-11*normal]
     draw.line([tuple(start), tuple(end)], fill=(31, 22, 21), width=13)
-    draw.line([tuple(start), tuple(end-3*unit)], fill=ORANGE, width=7)
-    draw.polygon([tuple(p) for p in points], fill=ORANGE, outline=(31, 22, 21), width=2)
+    draw.line([tuple(start), tuple(end-3*unit)], fill=color, width=7)
+    draw.polygon([tuple(p) for p in points], fill=color, outline=(31, 22, 21), width=2)
 
 
 def render(app, destination, chapters, preview, plan):
@@ -114,14 +115,21 @@ def render(app, destination, chapters, preview, plan):
     for _ in range(25):
         app.update()
 
-    def paint(rgb, lane_index, chapter, frame, velocity, center, eye, waist, impulse):
+    def paint(rgb, lane_index, chapter, frame, velocity, center, eye, waist, impulse, foot_load=None):
         image = Image.fromarray(rgb)
         draw = ImageDraw.Draw(image)
         lane = LANES[lane_index]
         elapsed = (frame - chapter['impact_frame'] + 1)/FPS
         outcome = chapter['lanes'][lane]
-        if frame >= chapter['impact_frame'] and elapsed < .37:
-            impulse_arrow(draw, center, eye, waist, impulse)
+        force_duration = chapter.get('force_duration_seconds')
+        after_impact = frame >= chapter['impact_frame']
+        force_visible = after_impact and (elapsed < .37 if force_duration is None
+                else (frame - chapter['impact_frame']) / FPS < force_duration)
+        if force_visible:
+            if force_duration is None:
+                impulse_arrow(draw, center, eye, waist, impulse)
+            else:
+                impulse_arrow(draw, center, eye, waist, impulse, BLUE)
         accent = ACCENTS[lane_index]
         draw.rectangle((0, 0, WIDTH, 127), fill=PANEL)
         draw.rectangle((0, 0, WIDTH, 5), fill=accent)
@@ -131,23 +139,34 @@ def render(app, destination, chapters, preview, plan):
         forward, side, yaw = chapter['command']
         draw.text((29, 97), f'指令  前后 {forward:+.2f} m/s   横移 {side:+.2f} m/s   转向 {yaw:+.2f} rad/s',
                   font=small_font, fill=(187, 205, 222))
+        if foot_load is not None:
+            left,right = foot_load
+            draw.text((WIDTH-29,97),f'足底载荷  左 {left:.0f} N  /  右 {right:.0f} N',
+                      font=small_font, fill=(223,234,194),anchor='ra')
         draw.rectangle((0, 972, WIDTH, HEIGHT), fill=PANEL)
-        if frame < chapter['impact_frame']:
+        fallen = outcome['fell'] and elapsed + .001 >= float(outcome['fall_seconds'])
+        if not after_impact:
             state, color = '受力前', accent
-        elif elapsed < .37:
-            state, color = '施加推力 · 8.33 ms', ORANGE
-        elif outcome['fell'] and elapsed + .001 >= float(outcome['fall_seconds']):
+        elif fallen and (force_duration is not None or not force_visible):
             state, color = f'跌倒 · {float(outcome["fall_seconds"]):.2f} s', RED
+        elif force_visible and force_duration is None:
+            state, color = '施加推力 · 8.33 ms', ORANGE
+        elif force_visible:
+            state, color = f'持续施力 · {chapter["peak_force_N"]:.0f} N', BLUE
         elif outcome['recovered'] and elapsed + .001 >= outcome['recovery_seconds']:
             state, color = f'已恢复 · {outcome["recovery_seconds"]:.2f} s', GREEN
+        elif force_duration is not None:
+            state, color = '已卸力 · 观察站稳', accent
         else:
             state, color = '受力后 · 继续跟踪原指令', accent
         draw.text((28, 982), state, font=indicator_font, fill=color)
         draw.text((WIDTH-29, 982), f'相对受力 {elapsed:+.2f} s', font=body_font,
                   anchor='ra', fill='white')
         impulse_speed = f'{chapter["impulse_m_s"]:.3f}'.rstrip('0').rstrip('.')
+        push = (f'{impulse_speed} m/s（等效速度增量）' if force_duration is None
+                else f'{chapter["peak_force_N"]:.0f} N × {force_duration:g} 秒')
         draw.text((28, 1017),
-                  f'向{chapter["direction_cn"]}推  {impulse_speed} m/s（等效速度增量）     '
+                  f'向{chapter["direction_cn"]}推  {push}     '
                   f'瞬时  前后 {velocity[0]:+.2f}  横移 {velocity[1]:+.2f}  转向 {velocity[2]:+.2f}',
                   font=small_font, fill=(197, 211, 227))
         area = WIDTH-56
@@ -155,7 +174,11 @@ def render(app, destination, chapters, preview, plan):
         draw.rectangle((28, 1055, 28+round(area*frame/(chapter['duration_frames']-1)), 1060),
                        fill=accent)
         tick = 28+round(area*chapter['impact_frame']/(chapter['duration_frames']-1))
-        draw.rectangle((tick-2, 1050, tick+2, 1065), fill=ORANGE)
+        if force_duration is None:
+            draw.rectangle((tick-2, 1050, tick+2, 1065), fill=ORANGE)
+        else:
+            released = 28 + round(area*(chapter['impact_frame']+force_duration*FPS)/(chapter['duration_frames']-1))
+            draw.rectangle((tick, 1050, released, 1065), fill=BLUE)
         return image
 
     ffmpeg = find_ffmpeg()
@@ -208,8 +231,9 @@ def render(app, destination, chapters, preview, plan):
                             app.update()
                     else:
                         raise RuntimeError(f'Invalid viewport capture shape: {getattr(rgb, "shape", None)}')
+                    foot_load = data['foot_load_N'][clip,frame] if 'foot_load_N' in data else None
                     image = paint(rgb, lane_index, chapter, frame, data['velocity'][clip,frame],
-                                  center, eye, data['poses'][clip,frame,waist,:3], data['arrow_xy'][clip])
+                                  center, eye, data['poses'][clip,frame,waist,:3], data['arrow_xy'][clip],foot_load)
                     if preview:
                         image.save(OUT/f'preview_{lane}_{clip+1}_{frame}.jpg', quality=95)
                     else:

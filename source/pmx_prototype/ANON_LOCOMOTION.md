@@ -1,4 +1,6 @@
-# 爱音速度指令行走
+# 爱音统一走跑
+
+爱音统一走跑自 V1 起编号。V1 对应 2026-11-24 验收的 10,000 轮模型 `scratch_010000.pt`。V2 对应 2026-11-30 从随机权重训练的第 2334 轮模型 `scratch_002334.pt`，是当前走跑验证的默认策略。
 
 独立于 G1 舞蹈训练。物理身体来自 `anon_physical.usda`，训练不加载蒙皮和贴图，
 以原生 PhysX GPU articulation 批量仿真，通过 RSL-RL 5.4.1 的 PPO 学习。
@@ -9,14 +11,16 @@
 
 训练代码快照与相关发布入口通过 `source_bundle.copy_sources()` 补齐本地 Python 依赖，包括 v3/v4 的公共构建器和迁移脚本的实现。快照只读取源码，不导入或启动模拟器；旧 run 与已发布策略不改写。身体版本仍由 `full_body_reference` / `articulated_wrists` 选择，未改变观测、动作、奖励或 checkpoint 格式。
 
+走跑和抗扰新跑默认 **24576 并行、每环境每轮 24 个控制步、6 个 PPO 小批量**。每轮 589,824 条样本，每个小批量 98,304 条。可用 `--num-envs` 指定环境数，直接使用走跑训练入口时也可用 `--num-steps-per-env` 和 `--ppo-mini-batches` 指定采样。抗扰课程用同一输出目录续训时读取该次任务的采样设置。
+
+走跑周期验收在累计完成 500、1000、1500 等轮次时进行。续训从 checkpoint 的累计轮次继续计数，自定义预算结束后的权重也可单独验收。
+
 ## 完整抗扰训练和验收
 
 ```powershell
 python -u source\pmx_prototype\train_anon_push_full.py `
-  --course mixed4 `
   --baseline "logs\rsl_rl\anon_locomotion\lab_direct_backward_start_continue_02409_to_10000_8192_20261124\scratch_010000.pt" `
-  --num-envs 8192 `
-  --output "output\anon_push_full\round15_mixed4"
+  --output "output\anon_push_full\mixed4_new"
 ```
 
 四段课程共 5,102 次 PPO 迭代。每段启动时只读取一次配置，整段使用同一套采样范围和比例。阶段间从当次仿真采集并拟合走动和站立补步示范。底座需保留相邻的两份配置和其中引用的动作、AMP 和身体资产。
@@ -28,13 +32,38 @@ python -u source\pmx_prototype\train_anon_push_full.py `
 | 站立承重 | 595 | 冻结走跑纠偏，学习站立前后及两侧受推后的补步和落脚承重。段末生成站立侧向补步示范。 |
 | 站立侧推 | 2,350 | 从拟合过的站立侧向纠偏开始，混合左右方向、强度和四种推力波形，训练落脚承重及第二步制动。 |
 
-四段覆盖参数见 `configs/training/unified/push_recovery_mixed4.json`。默认使用 8192 并行。加 `--check` 可检查输入、各段迭代和并行配置。加 `--no-video` 可省略结尾的配对录像。中断后用相同参数和输出目录加 `--resume` 继续，已完成的阶段由 `progress.json` 记录。
-
-历史 26 段配方仍由 `--course replay` 启动，省略 `--course` 时沿用这个模式。配方见 `configs/training/unified/push_recovery_full.json`。可在该模式加 `--prefix-num-envs 2048` 复现早期六个打底阶段的并行数。
+四段完整参数见 `configs/training/unified/push_recovery_mixed4.json`。加 `--check` 可检查输入、各段迭代和采样设置。加 `--no-video` 可省略结尾的配对录像。中断后用相同输出目录加 `--resume` 继续，已完成的阶段由 `progress.json` 记录。
 
 最终报告 `result.json` 写明权重、原走跑的 38 项验收、本次 0.20/0.525 m/s 恢复结果、强推方向网格、四种波形和并排视频路径。保底门槛包括走跑 38/38 且零跌倒、0.20 m/s 至少 833/896、0.525 m/s 至少 269/896，以及 0.70 m/s 前后推的保持。另以第十五轮实测的 0.20、0.525、0.70–0.80 m/s 和高冲量波形结果逐项比较。退出码 0 表示达到第十五轮基准，3 表示通过保底门槛但部分指标低于基准，2 表示保底门槛未通过。
 
-旧 26 段和新四段共用 `training/push_pipeline/` 中的训练、验收和录像工具。完整重训的用时和成绩以各次运行的报告为准。
+训练、验收和录像工具位于 `training/push_pipeline/`。完整重训的用时和成绩以各次运行的报告为准。
+
+## 两段站立持续推力与真人 AMP
+
+```powershell
+python -u source\pmx_prototype\train_anon_standing_amp.py `
+  --output "output\anon_standing_amp_two_stage\run"
+```
+
+默认从已经验收的三维站立瞬推底座出发。持续推力阶段混合 0.55–2 秒、八个水平方位和多个强度。段末从已测检查点选择进入 AMP 的权重，在独立方向和时机采集卸力后成功恢复的仿真动作。第二段使用这批仿真示范和 30 Hz 真人受推动捕，固定混合 70 N、95 N 及附近强度。
+
+用相同 `--output` 加 `--resume` 可读取原训练计划和最近一次完整检查点。恢复 PPO 状态，以及已启动的 AMP 判别器和优化器。仿真回合和 AMP 回放从新的采样开始。两段的周期复测默认每 500 轮一次，段末另做交接验收。可用 `--baseline`、`--mocap`、`--reference` 和 `--recipe` 指定输入，`--check` 核对文件和验收基准。
+
+最终 `result.json` 记录两段训练用时、选中权重、两档持续推力、1696 个 P 键工况的逐条轨迹核对和并排录像。70 N、95 N 均在相同的 64 个工况上持续施力 2 秒，恢复数分别至少为 58 和 34。
+
+### RTX 5090 D v2 本机加速复现
+
+该次加速对照采用 24576 并行、每环境每轮 48 步、12 个 PPO 小批量，每个小批量 98,304 条样本。持续推力段 360 轮收集的样本数等于 8192 并行的 1080 轮。真人 AMP 跑 26 轮。本机从同一瞬推底座冷启动复验，纯训练用时 54 分 25 秒，含验收和录像用时 1 小时 10 分 27 秒。70 N、95 N 分别恢复 60/64 和 42/64，1696 个 P 键工况逐条一致。
+
+```powershell
+python -u output\anon_standing_amp_speed_20261129\throughput_long_window.py `
+  --profile 24576x48-queryoff --hold-iterations 360 --amp-iterations 26 `
+  --hold-evaluate-every 360 --amp-evaluate-every 26 --save-every 13 `
+  --reference "output\anon_standing_amp_two_stage_20261128\run8192\result.json" `
+  --output "output\anon_standing_amp_speed_20261129\my_run"
+```
+
+新跑使用新的输出目录。续训沿用同一输出目录和参数并加上 `--resume`。`--reference` 选取验收数据和视频左侧策略，训练从默认瞬推底座起步。
 
 ## 控制约定
 
@@ -87,7 +116,7 @@ python source/pmx_prototype/record_anon_locomotion.py --rollout output/anon_loco
 这是身体行走策略的展示，头发和裙摆仍随骨骼，未加入独立次级物理。
 `--max-frames`、`--start-frame` 支持短预览；默认完整输出 30 FPS MP4。
 
-## 已交付的 v1
+## 早期 12 轴程序步态行走
 
 验证后的范围先定为 **平移 0～0.25 m/s、转向 ±0.35 rad/s**。
 0.4 m/s、±0.6 rad/s 是训练课程的扩展目标，尚不作为本版验收承诺。
@@ -494,7 +523,7 @@ python source\pmx_prototype\train_anon_lab.py --mode eval --headless --checkpoin
 
 单人与多人验收默认使用 **DLSS Quality**（RTX Real-Time 2.0，AA=3、DLSS execMode=2），在视口初始化完成后应用，减少平移镜头时远处网格丢线、发白和拖影。可用 `--dlss-mode performance|balanced|quality|auto` 显式选择其他档位。运行报告同时记录请求的 DLSS 档位及实际生效的抗锯齿、DLSS 数值，便于核对 Kit 是否覆盖设置。
 
-启动 `python source\pmx_prototype\inspect_anon_policy.py`，默认 1 人，使用 **Lab Direct＋CPU**，加载 2026-11-24 通过正式验收的新倒走起步采样策略 `WALK + RUN | Iteration 10,000`，权重为 `logs/rsl_rl/anon_locomotion/lab_direct_backward_start_continue_02409_to_10000_8192_20261124/scratch_010000.pt`。指定 `--checkpoint` 时只加载所选模型。加 `--characters 4` 在同一入口启用多人场景，详见下节；显式 `--characters 1` 与不带人数参数相同，保留原单人界面、相机、默认 60Hz 显示插值及发裙配置。一个网络连续控制走路和跑步；窗口内可直接调速，换 checkpoint 时重新启动窗口。
+启动 `python source\pmx_prototype\inspect_anon_policy.py`，默认 1 人，使用 **Lab Direct＋CPU**，加载 `WALK + RUN | V2`。权重为 `output/anon_walk_run_scratch_right_phase_20261130/train/scratch_002334.pt`，对应正式走跑验收 38/38、零跌倒，三项滑移和右转后 40 秒站立复核均通过。验收记录见同次运行的 `result.json`。指定 `--checkpoint` 时加载所选模型。加 `--characters 4` 启用多人场景，详见下节。默认显示以 60 Hz 插值，并启用头发和裙摆物理。窗口内可直接调速，换 checkpoint 时重新启动窗口。
 
 启动进度 JSON 仅用于诊断。Windows 临时占用文件、拒绝替换时，保留上次完整快照并在后续进度更新重试，终端显示 `ANON_STARTUP_WARNING`；此类写入失败不会中断策略或发裙初始化，也不会等待文件解锁而阻塞界面。
 
@@ -503,6 +532,8 @@ W/S 前后，A/D 左右，Q/E 转向，松键停步。+（=）/- 每次调速 0.
 键位映射已移到视口左下角的半透明 HUD，显示 Q/W/E、A/S/D、速度/转向设置及 Space/R、-/+、V 快捷键。按键时高亮，自动验收/演示时随输入指令高亮；隐藏右侧 Policy Inspector 面板后 HUD 仍可见。HUD 不接收鼠标操作。它属于视口界面层，原有独立相机截图/录像不会自动包含这个 HUD。
 
 手动推力在底部 **Policy Controls** 设置，范围为等效速度增量 0.05–1.25 m/s，默认 0.525 m/s。取消 **Random** 后可指定相对角色朝向的角度，0° 向前，+90° 向左，−90° 向右，±180° 向后。点击 **Push once [P]** 或按 **P** 施加一次，也可按住移动键在走跑中施加。力度按角色质量和物理步长换算，施加于腰部一个物理子步。手动推力会中断自动播放，摔倒后按 R 或 RESET 复位。多人模式作用于当前受控角色。每次实际推力记录在 `policy_worker.log` 的 `CHARACTER_PUSH` 行中。
+
+按 **P** 时，视口从腰部画出橙色箭头，并显示实际方向、等效速度增量、力（N）、冲量（N·s）和施力时长。按住 **Shift**，用鼠标左键从腰部附近拖动时，仿真在每个物理子步持续施加水平力，蓝色箭头随角色移动并显示当前力（N）和方向，松开左键后停止施力。拖得越远，力越大。向屏幕上方拖表示远离相机，向下拖表示朝向相机。
 
 **Auto Run Eval (Short)** 在原有 105 秒演示后增加最后一个阶段 `22/22 Push Character`，总长 110 秒。进入该阶段时施加一次 0.50–0.55 m/s 的随机水平推力，随后观察 5 秒，每约 0.5 秒自动切换 WASDQE 单键或组合键对应的策略指令（移动速度至多 0.5 m/s、转向速度至多 0.35 rad/s），HUD 同步显示阶段、计时及按键高亮。此阶段摔倒不会自动复位，结束后停止自动指令并恢复手动操作；Space/R 或切换人物可提前中断。长版验收不增加该阶段。
 
@@ -646,6 +677,8 @@ CPU/GPU同权重325秒完整验收全部通过、均零跌倒；72秒1080p在线
 当前发布目录内 `comparison_1080p.mp4` 为18秒新旧并排对比，`demo_1080p.mp4` 为72秒完整在线演示，均为原生1080p/30FPS、共享外观08与当前头发裙摆物理。8192并行续训加入支撑点位移、摆腿相位清地和关节平顺性奖励，并在训练阶段复习旧策略转向/急停；完整动捕、手腕/摆臂和自主避让配置保持不变。默认CPU后退/左侧/右侧跑的几何滑移分别降低33.8%/39.7%/24.5%；CPU/GPU各方向均达到至少20%改善，且实测跑速保留至少95%。仍有残余拖脚，腿部加速度RMS未全面下降，具体数据见发布目录README。
 
 本轮六次试训/续训共1小时28分36秒，累计11小时22分37秒，不含准备、场景启动、单独验收和录像，包含验证期间继续训练的未选迭代。逐轮计时见发布目录 `training_summary.json`。此前统一版 `release_v6_unified_walk_run/` 的本轮训练为3小时32分12秒、当时累计9小时54分，其原录像 `output/anon_locomotion/anon_unified_walk_run_1080p.mp4` 保留为对照。
+
+早期统一走跑的专用蒸馏和发布入口已退役。历史权重、动作库和实验记录继续用于复核，历史防滑模型可用 `walk` 预设预览。当前 V1 使用独立的从零训练权重和同源的修订动捕库，走跑训练沿用 `train_anon_locomotion.py`。
 
 ## 旧版31自由度全方向连续策略
 

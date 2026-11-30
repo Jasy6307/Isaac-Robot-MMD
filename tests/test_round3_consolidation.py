@@ -26,6 +26,11 @@ from source.train_workflow.utils.jump_analysis import load_telemetry, new_diagno
 from source.train_workflow.utils.motion import legacy_leg_full as full, legacy_leg_local as local
 
 ARCHIVE = ROOT/'source/archive/script_round3_20261117'
+RETIRED_ENTRIES = {
+    'source/pmx_prototype/diagnostics/analyze_mutsumi_cloth_cache.py',
+    'source/pmx_prototype/diagnostics/analyze_mutsumi_skirt_jitter.py',
+    'source/pmx_prototype/diagnostics/audit_mutsumi_reference_motion.py',
+}
 
 
 def original(path):
@@ -77,18 +82,24 @@ def save_episode(path, data, metadata):
 
 
 class Round3Tests(unittest.TestCase):
-    def test_snapshot_integrity_and_fifteen_compatibility_entries(self):
+    def test_snapshot_integrity_and_retained_compatibility_entries(self):
         rows = json.loads((ARCHIVE/'catalog.json').read_text(encoding='utf-8'))
         self.assertEqual(len(rows), 15)
         with zipfile.ZipFile(ARCHIVE/'sources.zip') as archive:
             for row in rows:
                 with self.subTest(path=row['path']):
                     self.assertEqual(hashlib.sha256(archive.read(row['path'])).hexdigest(), row['sha256'])
-                    self.assertLess(len((ROOT/row['path']).read_text(encoding='utf-8').splitlines()), 20)
+                    entry = ROOT/row['path']
+                    if row['path'] in RETIRED_ENTRIES:
+                        self.assertFalse(entry.exists())
+                    else:
+                        self.assertLess(len(entry.read_text(encoding='utf-8').splitlines()), 20)
 
     def test_all_legacy_help_and_canonical_dispatch_without_simulation(self):
         rows = json.loads((ARCHIVE/'catalog.json').read_text(encoding='utf-8'))
-        commands = [[str(ROOT/r['path']), '--help'] for r in rows]
+        commands = [[str(ROOT/r['path']), '--help'] for r in rows if r['path'] not in RETIRED_ENTRIES]
+        cache = ROOT/'source/pmx_prototype/diagnostics/character_cache.py'
+        commands += [[str(cache), name, '--help'] for name in ('cloth', 'temporal', 'reference')]
         commands += [[str(ROOT/'source/train_workflow/scripts/g1_ground_motion.py'), 'legacy-legs', name, '--help'] for name in ('full','window','spikes')]
         commands += [[str(ROOT/'source/train_workflow/scripts/g1_diagnostics.py'), 'jump', 'summary', '--help']]
         with tempfile.TemporaryDirectory() as folder:

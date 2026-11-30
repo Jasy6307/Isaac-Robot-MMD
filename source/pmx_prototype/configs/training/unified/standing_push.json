@@ -1,0 +1,79 @@
+{
+  "training": {
+    "episode_seconds": 20,
+    "train_upper_std_cap": 0,
+    "train_freeze_obs_normalization": true,
+    "train_retention_weight": 8.0,
+    "train_retention_steps": 2,
+    "train_retention_batch_size": 2048,
+    "train_retention_clean_only": true,
+    "train_retention_lateral_weight": 1.0
+  },
+  "recovery": {
+    "standing_only": true,
+    "episode_probability": 0.82,
+    "weak_command_probability": 0.0,
+    "challenge_probability": 0.46,
+    "initial_delay_seconds": [1.7, 3.7],
+    "repeat_delay_seconds": [6.5, 8.0],
+    "recovery_window_seconds": 5.0,
+    "style_recovery_seconds": 4.1,
+    "style_floor": 0.52,
+    "recovery_balance_weight": 4.3,
+    "recovery_speed_scale_m_s": 0.22,
+    "recovery_fall_penalty": 7.0,
+    "corrective_steps": {
+      "minimum_impulse_m_s": 0.12,
+      "reference_grace_seconds": 3.0,
+      "style_floor": 0.15,
+      "landing_bonus": 1.45,
+      "trunk_weight": 1.7,
+      "capture_support": true,
+      "standing_brake_weight": 2.4
+    }
+  },
+  "phases": [
+    {
+      "name": "standing_balance",
+      "iterations": 300,
+      "seed": 702,
+      "recovery": {
+        "light_m_s": [0.10, 0.19],
+        "challenge_m_s": [0.19, 0.35],
+        "learning_rate": 0.00003
+      }
+    },
+    {
+      "name": "standing_steps",
+      "iterations": 450,
+      "seed": 704,
+      "recovery": {
+        "challenge_probability": 0.72,
+        "light_m_s": [0.10, 0.31],
+        "challenge_m_s": [0.30, 0.54],
+        "extreme_m_s": [0.54, 0.70],
+        "extreme_probability": 0.35,
+        "learning_rate": 0.000023
+      }
+    },
+    {
+      "name": "standing_3d",
+      "iterations": 600,
+      "seed": 706,
+      "recovery": {
+        "challenge_probability": 0.72,
+        "light_m_s": [0.10, 0.33],
+        "challenge_m_s": [0.32, 0.70],
+        "extreme_m_s": [0.70, 0.90],
+        "extreme_probability": 0.33,
+        "learning_rate": 0.000017,
+        "spatial": {
+          "diagonal_fraction": 0.30,
+          "vertical_fraction": 0.10,
+          "vertical_max_m_s": 0.25,
+          "waveforms": {"impulse": 0.56, "ramp": 0.15, "double": 0.07, "hold_025": 0.14, "hold_055": 0.08}
+        }
+      }
+    }
+  ]
+}

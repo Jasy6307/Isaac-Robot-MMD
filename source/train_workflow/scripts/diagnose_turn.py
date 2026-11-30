@@ -22,9 +22,9 @@ if not 0<=args.start<args.end or len(args.seeds)>args.num_envs:parser.error("Inv
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
 import torch
 import source.my_task
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 from source.my_task.mdp.validation_random import ValidationRandom,PROTOCOL
@@ -42,7 +42,7 @@ def main():
     cfg.events.reset_robot_joints.params.update(random_start=False,motion_start_seconds=0.,motion_start_choices=None,
                                               segment_seconds=cfg.actions.joint_pos.motion_window_seconds)
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,bundle["reference"])
-    wrapped=RslRlVecEnvWrapper(gym.make(bundle["task"],cfg=cfg),clip_actions=agent.clip_actions)
+    wrapped = RslRlVecEnvWrapper(ManagerBasedRLEnv(cfg=cfg), clip_actions=agent.clip_actions)
     env=wrapped.unwrapped;env._auto_jump_strength=1.
     diagnostics=[]
     try:

@@ -4,8 +4,12 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import source_layout
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -23,7 +27,7 @@ def main():
     for key in ['body_device','character_appearance','appearance_source_sha256','secondary_source_sha256',
                 'quality','physics_hz','secondary_settings','anti_aliasing']:
         assert reports[0][key]==reports[1][key],f'Comparison conditions differ: {key}'
-    ff=a.ffmpeg or next((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe'))
+    ff=find_ffmpeg(a.ffmpeg)
     # Crop only background horizontally: each character keeps all 1080 source
     # scanlines. No enlargement of a low-resolution render is involved.
     filters=[]

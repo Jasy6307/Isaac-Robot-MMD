@@ -18,11 +18,11 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdSkel, UsdShade, PhysxSchema
 
-from convert_pmx import read_pmx
-from secondary_motion import prepare_system
-from realtime_xpbd import fk, reconstruct, collider_poses, njit, swing, multiply, rotate
-from load_vmd import align_vectors
-from secondary_profiles import resolve_skirt_grid
+from source.pmx_prototype.convert_pmx import read_pmx
+from source.pmx_prototype.runtime.secondary_motion import prepare_system
+from source.pmx_prototype.runtime.realtime_xpbd import fk, reconstruct, collider_poses, njit, swing, multiply, rotate
+from source.pmx_prototype.load_vmd import align_vectors
+from source.pmx_prototype.runtime.secondary_profiles import resolve_skirt_grid
 
 
 @njit(cache=True)
@@ -106,11 +106,11 @@ def capsule_approach_damping(points, velocities, point_radii, ca, cb, old_ca, ol
 
 
 class BodyMotion:
-    def __init__(self, usd, pmx, rig_data=None, secondary_profile=None):
+    def __init__(self, usd, pmx, rig_data=None, secondary_profile=None, *, vertex_morphs=False):
         self.source = Usd.Stage.Open(str(Path(usd).resolve()))
         if self.source.GetDefaultPrim().GetCustomDataByKey('secondaryMotionSolver'):
             raise ValueError('Use the body animation, not a baked secondary-motion asset')
-        self.model = read_pmx(Path(pmx).resolve(), physics=True)
+        self.model = read_pmx(Path(pmx).resolve(), physics=True, vertex_morphs=vertex_morphs)
         self.rig_settings = {}
         if rig_data:
             import json
@@ -744,7 +744,7 @@ class PhysxSecondary:
     def set_secondary_mode(self, mode, base_settings):
         """Update native iteration counts in place between simulation batches."""
         from copy import deepcopy
-        from secondary_profiles import apply_secondary_mode
+        from source.pmx_prototype.runtime.secondary_profiles import apply_secondary_mode
         settings=deepcopy(apply_secondary_mode(base_settings,mode))
         position=int(settings.get('native_solver_position_iterations',
             255 if settings.get('skirt_max_stretch') else 96 if self.quality=='cloth' else 40 if self.hair_quality else 24))
@@ -975,9 +975,9 @@ class PhysxSecondary:
             particles=target.copy();particles[self.dynamic_order]=positions
             changed=np.zeros(len(particles),dtype=bool)
             if self.hair_constraint_solver:
-                from hair_constraints import project_hair
+                from source.pmx_prototype.runtime.hair_constraints import project_hair
                 if optimized_contacts:
-                    from hair_constraints import project_hair_fast as project_hair
+                    from source.pmx_prototype.runtime.hair_constraints import project_hair_fast as project_hair
                 config=self.hair_constraint_solver
                 projection_started=perf_counter()
                 arguments=(target,self.motion.system['invmass'],self.constraint_links,self.constraint_triplets,self.constraint_hair,self.constraint_cloth,self.constraint_edges,self.node_radii,ca,cb,self.constraint_body_radii,self.constraint_allowed,self.constraint_pairs,float(self.motion.rig_settings['hair_max_stretch']),)
@@ -989,7 +989,7 @@ class PhysxSecondary:
             # Parent-before-child traversal bounds every material segment, so
             # cumulative strand length cannot grow. Feed it back into PhysX.
             if optimized_contacts:
-                from hair_constraints import bound_hair_lengths
+                from source.pmx_prototype.runtime.hair_constraints import bound_hair_lengths
                 particles,changed=bound_hair_lengths(particles,changed,self.constraint_links if self.hair_constraint_solver else np.asarray(self.hair_length_links))
             else:
                 for parent,child,length in self.hair_length_links:
@@ -1011,7 +1011,7 @@ class PhysxSecondary:
                     node_velocity[self.pin_order]=self.pin_view.get_velocities()[:,:3]
                     weights=self.motion.system['invmass']
                     if compiled_hair:
-                        from hair_contact_velocity import limit_chain_velocity
+                        from source.pmx_prototype.runtime.hair_contact_velocity import limit_chain_velocity
                         node_velocity=limit_chain_velocity(node_velocity,particles,weights,self.constraint_links if self.hair_constraint_solver else np.asarray(self.hair_length_links))
                     else:
                         for _ in range(3):
@@ -1026,7 +1026,7 @@ class PhysxSecondary:
                                     node_velocity[parent]+=weights[parent]*impulse
                                     node_velocity[child]-=weights[child]*impulse
                     if self.hair_constraint_solver.get('contact_velocity'):
-                        from hair_contact_velocity import correct_velocity
+                        from source.pmx_prototype.runtime.hair_contact_velocity import correct_velocity
                         body_velocity=np.empty_like(self.body_view.get_velocities())
                         body_velocity[self.body_order]=self.body_view.get_velocities()
                         node_velocity=correct_velocity(node_velocity,particles,self.constraint_hair,self.node_radii,ca,cb,self.constraint_body_radii,self.constraint_allowed,body_velocity,self.dt)

@@ -11,7 +11,7 @@ import argparse
 import json
 import numpy as np
 from scipy.spatial.transform import Rotation as R
-from retarget_100style import Retarget
+from source.pmx_prototype.motion.retarget_100style import Retarget
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input',required=True);parser.add_argument('--output',required=True)

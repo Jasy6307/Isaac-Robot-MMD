@@ -26,7 +26,7 @@ def main():
         parser.error("No reference MP4 configured; supply --validation_reference_video or configure --dance")
     # Import here to keep the resolver and compositor themselves simulator/torch-free.
     from source.train_workflow.utils.validation_recording import find_ffmpeg
-    encoder = str(args.ffmpeg) if args.ffmpeg else find_ffmpeg()
+    encoder = find_ffmpeg(args.ffmpeg)
     if encoder is None:
         parser.error("ffmpeg unavailable; install imageio-ffmpeg or supply --ffmpeg")
     compose_reference_video(args.validation, reference, ffmpeg=encoder, output=args.output, output_height=args.output_height)

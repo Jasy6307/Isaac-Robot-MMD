@@ -92,7 +92,7 @@ if __name__ == '__main__':
     parser.add_argument('--config-override',type=Path,help='Diagnostic environment configuration')
     args = parser.parse_args()
     models = json.loads(args.models.read_text(encoding='utf-8'))
-    import evaluate_unified_walk_run
+    from source.pmx_prototype.diagnostics import evaluate_unified_walk_run
     evaluate_unified_walk_run.evaluate = diagnose
     sys.argv = [str(SOURCE/'train_anon_locomotion.py'), '--mode', 'eval', '--headless',
                 '--num-envs', '16', '--checkpoint', next(iter(models.values())), '--output', str(args.output)]

@@ -14,8 +14,8 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation as R
 from scipy.optimize import least_squares
-from retarget_100style import Retarget
-from plant_mocap_feet import cleanup_world_feet
+from source.pmx_prototype.motion.retarget_100style import Retarget
+from source.pmx_prototype.motion.plant_mocap_feet import cleanup_world_feet
 
 ROOT=PROJECT_ROOT
 parser=argparse.ArgumentParser(description=__doc__)

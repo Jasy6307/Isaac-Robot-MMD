@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation as R
-from anon_environment import create_environment
-from retarget_100style import Retarget
+from source.pmx_prototype.training.anon_environment import create_environment
+from source.pmx_prototype.motion.retarget_100style import Retarget
 root=PROJECT_ROOT;out=root/'output/anon_locomotion/running_wrists'
 env=None;code=0
 try:

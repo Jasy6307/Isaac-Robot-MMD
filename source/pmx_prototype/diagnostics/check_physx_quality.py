@@ -11,7 +11,7 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 import ast
 from pathlib import Path
 import numpy as np
-from realtime_xpbd import njit, reconstruct, swing, multiply, rotate, fk
+from source.pmx_prototype.runtime.realtime_xpbd import njit, reconstruct, swing, multiply, rotate, fk
 
 tree = ast.parse((resolve_source('physx_secondary.py')).read_text(encoding='utf-8'))
 namespace = dict(np=np, reconstruct=reconstruct, swing=swing, multiply=multiply, rotate=rotate)

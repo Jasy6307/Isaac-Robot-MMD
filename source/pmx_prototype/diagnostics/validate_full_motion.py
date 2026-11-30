@@ -13,7 +13,7 @@ from pathlib import Path
 from isaaclab.app import AppLauncher
 app=AppLauncher(dict(headless=True,device='cuda:0')).app
 import torch
-from anon_environment import create_environment
+from source.pmx_prototype.training.anon_environment import create_environment
 root=PROJECT_ROOT
 env=None
 try:

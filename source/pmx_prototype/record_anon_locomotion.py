@@ -8,12 +8,12 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-import shutil
 import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(HERE))
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--rollout', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
@@ -33,20 +33,12 @@ from PIL import Image, ImageDraw, ImageFont
 import omni.usd
 from pxr import Gf, UsdGeom, UsdLux
 from omni.kit.viewport.utility import get_active_viewport
-from physical_character import SkinBridge
+from source.pmx_prototype.runtime.physical_character import SkinBridge
 from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
 
 
 def main():
-    ffmpeg = str(args.ffmpeg) if args.ffmpeg else shutil.which('ffmpeg')
-    if not ffmpeg:
-        try:
-            import imageio_ffmpeg
-            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-        except ImportError:
-            candidates = list((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe'))
-            if candidates: ffmpeg = str(sorted(candidates)[-1])
-    if not ffmpeg: raise RuntimeError('FFmpeg not found; specify --ffmpeg')
+    ffmpeg = find_ffmpeg(args.ffmpeg)
     data = np.load(args.rollout)
     is_mocap = 'kind' in data.files and str(data['kind']) == 'mocap_reference'
     is_reference = is_mocap or ('kind' in data.files and str(data['kind']) == 'procedural_reference')
@@ -89,7 +81,7 @@ def main():
     camera.CreateHorizontalApertureAttr(36.); camera.CreateVerticalApertureAttr(36.*720/1280)
     camera_op = camera.AddTransformOp()
     vp = get_active_viewport(); vp.camera_path = '/World/Camera'; vp.set_texture_resolution((1280, 720))
-    from character_appearance import DefaultCharacterLook
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     appearance=DefaultCharacterLook(stage,character_root='/World/Anon/Visual')
     def publish(frame):
         bridge.update(poses[frame])

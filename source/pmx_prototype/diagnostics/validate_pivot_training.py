@@ -12,7 +12,7 @@ import source_layout
 
 def validate(env,runner,output,checkpoint):
     import torch
-    import pivot_stability
+    from source.pmx_prototype.training import pivot_stability
     output.mkdir(parents=True,exist_ok=True)
     original=pivot_stability.pivot_stability_terms
     cache={}
@@ -59,7 +59,7 @@ if __name__=='__main__':
     parser.add_argument('--config',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
-    import evaluate_unified_walk_run
+    from source.pmx_prototype.diagnostics import evaluate_unified_walk_run
     evaluate_unified_walk_run.evaluate=validate
     sys.argv=[str(SOURCE/'train_anon_locomotion.py'),'--mode','eval','--headless',
               '--num-envs','4','--checkpoint',str(args.checkpoint),'--config-override',str(args.config),

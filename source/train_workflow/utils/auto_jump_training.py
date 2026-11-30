@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import torch
+from source.train_workflow.utils.dance_curriculum import AdaptiveCurriculum, CLIP_GATES, STAGE_STARTS, curriculum_stage
 
 
 def prepare_auto_config(cfg, h5_path, window_seconds, review_path=None, *, hold_seconds=2.0,
@@ -73,28 +74,21 @@ def prepare_auto_config(cfg, h5_path, window_seconds, review_path=None, *, hold_
     return report
 
 
-def curriculum_stage(progress):
-    if not 0 <= progress <= 1:
-        raise ValueError("Progress must be in [0,1]")
-    return "short" if progress < .55 else "long" if progress < .85 else "full"
-
-
-def first_probe_done(total, interval, *, start=0, start_fraction=0.2):
-    """First in-invocation completion count that keeps the interval, 2*interval, ... schedule.
-
-    Probes before start_fraction of the cumulative budget are omitted. A probe that
-    lands exactly on that fraction still runs. The returned count may pass `total`;
-    the training loop then keeps the final validation only.
-    """
+def first_probe_done(total, interval, *, start=0, start_fraction=0.):
+    """Return the local count of the next eligible cumulative acceptance boundary."""
     if interval <= 0:
         return None
-    if total < 1 or start < 0 or not 0 <= start_fraction <= 1:
+    if start < 0 or not 0 <= start_fraction <= 1 or (total is not None and total < 1):
         raise ValueError("Invalid probe schedule")
-    basis = int(round(float(start_fraction) * 1000))
-    min_cumulative = ((start + total) * basis + 999) // 1000
-    min_done = max(0, min_cumulative - start)
-    steps = 1 if min_done == 0 else math.ceil(min_done / interval)
-    return steps * interval
+    if total is None:
+        if start_fraction:
+            raise ValueError("A validation start fraction requires a fixed iteration budget")
+        min_cumulative = 0
+    else:
+        basis = int(round(float(start_fraction) * 1000))
+        min_cumulative = ((start + total) * basis + 999) // 1000
+    earliest = max(start + 1, min_cumulative)
+    return ((earliest + interval - 1) // interval) * interval - start
 
 
 def install_checkpoint_metadata(runner, controller, *, start, total, initial_progress, on_save=None):
@@ -105,8 +99,9 @@ def install_checkpoint_metadata(runner, controller, *, start, total, initial_pro
         metadata = dict(infos or {})
         if "auto_curriculum" not in metadata:
             snapshot = controller.state_dict()
-            learned = max(0, int(runner.current_learning_iteration) - start + 1)
-            snapshot["progress"] = min(1., initial_progress + (1 - initial_progress) * learned / total)
+            if total is not None:
+                learned = max(0, int(runner.current_learning_iteration) - start + 1)
+                snapshot["progress"] = min(1., initial_progress + (1 - initial_progress) * learned / total)
             metadata["auto_curriculum"] = snapshot
         original_save(path, infos=metadata)
         if on_save is not None:on_save(path)
@@ -136,6 +131,7 @@ class AutoJumpController:
         self.history = []
         self.quality_profile = None
         self.selection = None
+        self.adaptive_curriculum = None
         self.record_validation=False
         self.validation_scene=None
         self.render_validation=False
@@ -314,7 +310,7 @@ class AutoJumpController:
         self.failures.zero_()
 
     def state_dict(self):
-        return dict(version=1, source_sha256=self.report["source_sha256"],
+        state = dict(version=1, source_sha256=self.report["source_sha256"],
                     robot_variant=self.report.get("robot_variant", "g1"),
                     reward_contract=self.report.get("reward_contract"),
                     duration_s=self.duration, end_hold_seconds=self.report.get("end_hold_seconds", 0.), control_hz=self.report.get("control_hz"),
@@ -323,6 +319,9 @@ class AutoJumpController:
                     history=self.history,
                     motion_feedback=self.motion_feedback.state_dict() if self.motion_feedback is not None else None,
                     quality_selection=self.selection.state_dict() if self.selection is not None else None)
+        if self.adaptive_curriculum is not None:
+            state["adaptive_curriculum"] = self.adaptive_curriculum.state_dict()
+        return state
 
     def load_state_dict(self, state):
         if state.get("reward_contract") != self.report.get("reward_contract"):
@@ -370,7 +369,8 @@ class AutoJumpController:
                 writer.writerow([index, min(index + 1, self.duration), state["difficulty"][index],
                                  state["probabilities"][index], state["observed_steps"][index]])
 
-    def validate(self, runner, wrapped, *, full=False, seed=42, starts_override=None, trace_dir=None, seeds=None):
+    def validate(self, runner, wrapped, *, full=False, seed=42, starts_override=None, trace_dir=None, seeds=None,
+                 clip_seconds=3.0):
         """Deterministic policy, fixed starts, first episode only, no PPO updates."""
         env = self.env
         replicas=list(seeds) if seeds is not None else None
@@ -390,7 +390,7 @@ class AutoJumpController:
             starts = list(starts_override)
         length = ((float(self.report.get("episode_duration_s", self.duration)) - validation_start)
                   if full and tail_only else self.report.get("episode_duration_s", self.duration) if full
-                  else min(3., self.duration))
+                   else min(clip_seconds, self.duration))
         starts = ([validation_start] * len(replicas) if replicas is not None and tail_only else
                   [0.] * len(replicas) if replicas is not None else
                   sorted(set(min(s, max(0., self.duration - length)) for s in starts)))
@@ -541,6 +541,7 @@ class AutoJumpController:
             self._render_validations(records,progress)
             return records
         record=self._finish_validation(runner,full,seed,results,probe_sums,windows,profile,progress)
+        record["episode_seconds"] = length
         if full:self._render_validations([record],progress)
         return record
 
@@ -637,9 +638,11 @@ def train_auto(runner, wrapped, cfg, agent_cfg, report, log_dir, args, resume_in
     from source.train_workflow.utils.training_progress import TrainingProgress
     state=(resume_infos or {}).get("auto_curriculum") or {}
     progress=TrainingProgress(runner.logger,start=int(runner.current_learning_iteration)+(1 if args.resume else 0),
-        total=int(agent_cfg.max_iterations),initial_progress=float(state.get("progress",0.)),
+        total=agent_cfg.max_iterations,initial_progress=float(state.get("progress",0.)),
         motion_seconds=report.get("episode_duration_s",report["duration_s"]),log_dir=log_dir,
-        update_interval=args.auto_jump_interval,probe_interval=args.auto_jump_interval)
+        reference_seconds=report["duration_s"],
+        update_interval=getattr(args,"auto_jump_sampling_interval",args.auto_jump_interval),
+        probe_interval=args.auto_jump_interval)
     wrapped.unwrapped._auto_training_progress=progress
     try:
         with progress:
@@ -669,8 +672,13 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
     controller = AutoJumpController(wrapped.unwrapped, report, log_dir)
     wrapped.unwrapped._auto_jump_controller = controller
     state = (resume_infos or {}).get("auto_curriculum")
+    if args.resume and not state:
+        raise ValueError("Resume Auto-Jump with one of its own checkpoints; legacy specialists have a different observation layout")
     if state:
         controller.load_state_dict(state)
+    total = None if agent_cfg.max_iterations is None else int(agent_cfg.max_iterations)
+    report["curriculum_mode"] = "adaptive" if total is None else "fixed_budget"
+    initial_progress = float(state.get("progress", 0.)) if state else 0.
     saved_selection=(state or {}).get("quality_selection")
     if state and state.get("robot_variant", "g1") != report.get("robot_variant", "g1"):
         saved_selection = None
@@ -702,6 +710,12 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
     selector=QualitySelection(profile,patience=getattr(args,"auto_quality_patience",3),
         interval=args.auto_jump_interval or 400,state=saved_selection)
     controller.quality_profile=profile;controller.selection=selector
+    adaptive = None
+    if total is None:
+        saved_curriculum = state.get("adaptive_curriculum") if state and saved_selection else None
+        adaptive = AdaptiveCurriculum(initial_progress, args.auto_jump_interval, saved_curriculum)
+        controller.adaptive_curriculum = adaptive
+        progress.curriculum_checked(adaptive.state_dict())
     log_dir=Path(log_dir)
     atomic_write_json(log_dir/"quality_profile.json",profile)
     controller.record_validation=getattr(args,"auto_validation_record",True)
@@ -715,9 +729,7 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
         controller.validation_scene=save_validation_scene(log_dir/"validation_media"/"scene.pt",
             env_cfg=cfg,reference=buf.export_reference(),task=args.task,report=report,
             reference_video=getattr(args,"validation_reference",None))
-    # Quality is advisory. Even legacy callers requesting early stopping must
-    # continue to the configured budget; only the user decides to stop sooner.
-    early_enabled=False
+    early_enabled = adaptive is not None
     if selector.best is not None:
         source=Path(selector.best["checkpoint"])
         if not source.exists() or not source.with_suffix(".validation.json").exists():
@@ -728,13 +740,8 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
         selector.best["checkpoint"]=str(target.resolve())
         atomic_copy_file(target,target.parent/"model_best.pt")
     progress.quality_checked(selector,early_enabled)
-    total = int(agent_cfg.max_iterations)
     done = 0
-    if args.resume and not state:
-        raise ValueError("Resume Auto-Jump with one of its own checkpoints; legacy specialists have a different observation layout")
     start = int(runner.current_learning_iteration) + (1 if args.resume else 0)
-    # Resume progresses along the original curriculum rather than restarting it.
-    initial_progress = float(state.get("progress", 0.)) if state else 0.
     if args.auto_jump_repair:
         with torch.no_grad():
             # Preserve the deterministic mean; limit noisy ankle exploration.
@@ -746,25 +753,23 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
     install_checkpoint_metadata(runner, controller, start=start, total=total, initial_progress=initial_progress,
                                 on_save=progress.checkpoint_saved)
     last_stage = None
-    probe_start = float(getattr(args, "auto_jump_probe_start_fraction", 0.2))
+    probe_start = float(getattr(args, "auto_jump_probe_start_fraction", 0.))
+    sampling_interval = getattr(args,"auto_jump_sampling_interval",args.auto_jump_interval)
     next_probe = first_probe_done(total, args.auto_jump_interval, start=start, start_fraction=probe_start)
-    if next_probe is None:
-        next_probe = args.auto_jump_interval
-    elif args.auto_jump_interval > 0 and next_probe > args.auto_jump_interval:
+    if probe_start and next_probe is not None:
         notify = getattr(progress, "emit", None)
         if next_probe <= total:
             message = (f"[训练计划] 累计完成达到总预算 {probe_start:.0%} 之前不进行整段验收和录像 | "
                        f"首次验收：累计完成 {start + next_probe} 次")
         else:
             message = (f"[训练计划] 累计完成达到总预算 {probe_start:.0%} 之前不进行整段验收和录像 | "
-                       "中途验收均在该比例之前，仅在结束时验收")
+                       "本次预算内没有符合条件的整点")
         if notify is not None:
             notify(message)
         else:
             print(message, flush=True)
     last_screen=None
     seeds=[args.seed+i for i in range(3)]
-    last_confirmation=None
 
     def persist_selection():
         atomic_write_json(log_dir/"quality_selection.json",selector.state_dict())
@@ -799,15 +804,12 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
         progress.status("best_exported",f"best部署包已更新，可人工验收：完成 {best['iteration']} 次 | "
                         f"{log_dir/'deploy/deployment.pt'}；继续训练")
 
-    def confirm_candidate(iteration, first=None):
-        nonlocal last_confirmation
+    def confirm_candidate(iteration, validation):
         progress.status("quality_confirmation",f"质量候选 {iteration} 次，汇总三种子并行整段验收：{seeds}")
-        validation=first if isinstance(first,list) else controller.validate_seeds(runner,wrapped,seeds)
         if getattr(controller,"motion_feedback",None) is not None:
             controller.update_motion_feedback(validation,iteration)
         target=log_dir/"best"/f"model_{iteration-1}.pt"
-        passed,updated=selector.confirm(iteration,validation,seeds,str(target.resolve()))
-        last_confirmation=dict(iteration=iteration,passed=passed,validation=validation)
+        _,updated=selector.confirm(iteration,validation,seeds,str(target.resolve()))
         if updated:
             target.parent.mkdir(parents=True,exist_ok=True)
             runner.save(str(target),infos={"auto_curriculum":controller.state_dict()})
@@ -815,22 +817,27 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
             atomic_copy_file(target,target.parent/"model_best.pt")
             export_best_now()
             progress.status("best_checkpoint",f"最佳合格检查点更新：完成 {iteration} 次，局部质量评分={selector.best['score']:.4f}")
-        return passed,validation
     if selector.best is not None:export_best_now()
-    while done < total:
-        curriculum_progress = initial_progress + (1 - initial_progress) * done / max(1, total - 1)
+    accepted = False
+    while total is None or done < total:
+        if adaptive is not None:
+            curriculum_progress = adaptive.progress
+        else:
+            curriculum_progress = initial_progress + (1 - initial_progress) * done / max(1, total - 1)
         controller.configure(curriculum_progress)
         if controller.stage != last_stage:
             wrapped.unwrapped.reset()
             print(f"[AUTO CURRICULUM] stage={controller.stage}, progress={curriculum_progress:.3f}")
             last_stage = controller.stage
-        # Bound chunks at course transitions, even for smoke tests.
-        count = min(args.auto_jump_interval, total - done)
-        for boundary in (.55, .85):
-            if initial_progress < boundary and curriculum_progress < boundary:
-                at = math.ceil((boundary - initial_progress) / (1 - initial_progress) * max(1, total - 1))
-                count = min(count, max(1, at - done))
-        if args.auto_jump_interval > 0:
+        count = sampling_interval
+        if total is not None:
+            # Stop each chunk at the fixed-budget stage boundary.
+            count = min(count, total - done)
+            for boundary in (STAGE_STARTS["long"], STAGE_STARTS["full"]):
+                if curriculum_progress < boundary:
+                    at = math.ceil((boundary - initial_progress) / (1 - initial_progress) * max(1, total - 1))
+                    count = min(count, max(1, at - done))
+        if next_probe is not None:
             count = min(count, max(1, next_probe - done))
         runner.current_learning_iteration = start + done
         # Native KL adaptation is bounded inside every PPO mini-batch, not
@@ -841,47 +848,53 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
             runner.alg.entropy_coef = .001
         progress.set_block(done=done,count=count,stage=controller.stage,
             strength=wrapped.unwrapped._auto_jump_strength,learning_rate=runner.alg.learning_rate,
-            next_probe=next_probe if args.auto_jump_interval>0 and next_probe<=total else None,
+            next_probe=next_probe if total is None or (next_probe is not None and next_probe <= total) else None,
             lr_policy=lr_policy)
         runner.learn(num_learning_iterations=count, init_at_random_ep_len=False)
         done += count
         controller.update()
-        controller.progress = initial_progress + (1 - initial_progress) * done / total
-        if args.auto_jump_interval > 0 and done >= next_probe:
-            reset_diagnostic=controller.validate(runner,wrapped,seed=args.seed)
-            full_batch=controller.validate_seeds(runner,wrapped,seeds)
-            full=full_batch[0]
-            coverage=continuous_coverage(full)
-            progress.status("continuous_coverage",f"连续执行窗口验收 {coverage['completed']}/{coverage['tested']}；"
-                            "中途零速度重置检查仅作诊断")
-            selector.screen(start+done,coverage,full)
-            last_screen=dict(iteration=start+done,coverage=coverage,full=full,full_batch=full_batch,reset_diagnostic=reset_diagnostic)
-            # All seeds have already run. Publish their actual confirmation even
-            # if the first seed failed; never label the other runs as untested.
-            confirm_candidate(start+done,full_batch)
-            persist_selection()
+        if total is not None:
+            controller.progress = initial_progress + (1 - initial_progress) * done / total
+        if next_probe is not None and done >= next_probe:
+            iteration = start + done
+            if adaptive is not None and controller.stage in CLIP_GATES:
+                stage = controller.stage
+                clip_seconds = CLIP_GATES[stage][0]
+                record = controller.validate(runner, wrapped, seed=args.seed, clip_seconds=clip_seconds)
+                adaptive.check_clips(iteration, record)
+                progress.curriculum_checked(adaptive.state_dict())
+                controller.configure(adaptive.progress)
+                if controller.stage != stage:
+                    progress.status("curriculum_transition", "分段验收连续达标，切换到下一阶段")
+            else:
+                reset_diagnostic=controller.validate(runner,wrapped,seed=args.seed)
+                full_batch=controller.validate_seeds(runner,wrapped,seeds)
+                full=full_batch[0]
+                coverage=continuous_coverage(full)
+                progress.status("continuous_coverage",f"连续执行窗口验收 {coverage['completed']}/{coverage['tested']}；"
+                                "中途零速度重置检查仅作诊断")
+                selector.screen(iteration,coverage,full)
+                last_screen=dict(iteration=iteration,coverage=coverage,full_batch=full_batch,reset_diagnostic=reset_diagnostic)
+                # Confirm every seed from the same rollout batch.
+                confirm_candidate(iteration,full_batch)
+                accepted = adaptive is not None and selector.manual_review_ready
+                if accepted:
+                    adaptive.progress = controller.progress = 1.0
+                    selector.stop_reason = "quality_accepted"
+                    progress.curriculum_checked(adaptive.state_dict())
+                persist_selection()
             next_probe += args.auto_jump_interval
         checkpoint = Path(log_dir) / f"model_{start + done - 1}.pt"
         runner.save(str(checkpoint), infos={"auto_curriculum": controller.state_dict()})
         controller.save_report(start + done - 1)
-    # At the ceiling, assess the last candidate even if an intermediate screen
-    # failed. Qualification still needs BOTH local coverage and full rollouts.
-    if done>=total:
-        progress.status("final_validation",f"达到本次预算上限 {done}/{total}，执行最终验收")
-        if last_screen is None or last_screen["iteration"]!=start+done:
-            reset_diagnostic=controller.validate(runner,wrapped,seed=args.seed)
-            full_batch=controller.validate_seeds(runner,wrapped,seeds)
-            first=full_batch[0]
-            coverage=continuous_coverage(first)
-            selector.screen(start+done,coverage,first)
-        else:
-            coverage=last_screen["coverage"];first=last_screen["full"];reset_diagnostic=last_screen["reset_diagnostic"]
-            full_batch=last_screen["full_batch"]
-        if last_confirmation is not None and last_confirmation["iteration"]==start+done:
-            validation=last_confirmation["validation"]
-        else:_,validation=confirm_candidate(start+done,full_batch)
-        (log_dir/"last_checkpoint_validation.json").write_text(json.dumps(dict(coverage=coverage,full=validation,
-            reset_diagnostic=reset_diagnostic),indent=2),encoding="utf-8")
+        if accepted:
+            break
+    validation = last_screen["full_batch"] if last_screen is not None else []
+    evaluated_at = last_screen["iteration"] if last_screen is not None else None
+    if evaluated_at == start + done:
+        atomic_write_json(log_dir/"last_checkpoint_validation.json", dict(
+            coverage=last_screen["coverage"], full=validation, reset_diagnostic=last_screen["reset_diagnostic"]))
+    if not accepted:
         selector.stop_reason="iteration_limit" if selector.best else "iteration_limit_unqualified"
     if args.auto_jump_check_starts:
         regression = [controller.validate(runner, wrapped, seed=args.seed + i,
@@ -891,6 +904,7 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
     selected=Path(selector.best["checkpoint"]) if qualified else checkpoint
     if qualified:
         validation=json.loads(selected.with_suffix(".validation.json").read_text(encoding="utf-8"))
+        evaluated_at=selector.best["iteration"]
     atomic_write_json(log_dir/"auto_validation.json",validation)
     action = cfg.actions.joint_pos
     buf = get_or_create_motion_buffer(wrapped.unwrapped, action.motion_h5_path, action.motion_window_seconds)
@@ -898,10 +912,12 @@ def _train_auto_impl(runner, wrapped, cfg, agent_cfg, report, log_dir, args, res
     cfg.episode_length_s = buf.num_steps * wrapped.unwrapped.step_dt
     cfg.events.reset_robot_joints.params.update(segment_seconds=cfg.episode_length_s,
         random_start=False, motion_start_seconds=0.)
-    report["last_validation"] = dict(full_rollouts_completed=all(v["completed"] == v["tested"] for v in validation),
+    report["last_validation"] = dict(full_rollouts_completed=bool(validation) and all(
+        v["completed"] == v["tested"] for v in validation),
         tracking_quality_passed=qualified,
         acceptance_passed=qualified,selected_checkpoint=str(selected.resolve()),
         selected_completed_iterations=selector.best["iteration"] if qualified else start+done,
+        evaluated_completed_iterations=evaluated_at,
         actual_learning_iterations=done,stop_reason=selector.stop_reason,quality_profile_kind=profile["kind"],
         seeds=[v["seed"] for v in validation],
         note="Rollout completion alone does not certify jump naturalness or reference-intent accuracy")

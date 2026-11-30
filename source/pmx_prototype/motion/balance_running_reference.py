@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 from scipy.optimize import least_squares
-from retarget_100style import Retarget
+from source.pmx_prototype.motion.retarget_100style import Retarget
 
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--input',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
 d=dict(np.load(a.input));model=Retarget();links=list(d['link_names']);orig=model.origins;center={n:v.copy() for n,v in orig.items()};rest=np.array(model.manifest['rest_positions']);bones=model.manifest['bone_names']

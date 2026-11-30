@@ -41,7 +41,7 @@ import omni.usd
 import omni.physx
 import omni.physics.tensors as tensors
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdLux, UsdSkel, PhysxSchema, Vt
-from physical_character import build, SkinBridge
+from source.pmx_prototype.runtime.physical_character import build, SkinBridge
 
 
 def run():

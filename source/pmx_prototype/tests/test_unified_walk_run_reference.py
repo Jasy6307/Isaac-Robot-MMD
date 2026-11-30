@@ -10,7 +10,7 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 import unittest
 from types import SimpleNamespace
 import torch
-from unified_walk_run_reference import components,sample,sample_vectorized,velocity_at_offset,sample_commands,heading_velocity
+from unified_walk_run_reference import components,prepare,sample,sample_vectorized,velocity_at_offset,sample_commands,heading_velocity
 from full_motion_reference import FullMotionReference
 
 class UnifiedReferenceTests(unittest.TestCase):
@@ -90,6 +90,19 @@ class UnifiedReferenceTests(unittest.TestCase):
         self.assertEqual(selected,[3,2,11,12,13,14,9,10])
         self.assertTrue(torch.allclose(weights.sum(-1),torch.ones(len(cmd))))
         self.assertTrue(torch.isfinite(frequency).all())
+
+    def test_phase_advance_retimes_only_right_walking(self):
+        motion = self.motion()
+        motion.clip_names = tuple(range(15))
+        motion.metadata_cycles = motion.gait_cycles.tolist()
+        motion.count = 32
+        motion.data = {'contacts': torch.zeros(15, 32, 2)}
+        original = prepare(motion)
+        aligned = prepare(motion, right_walk_phase_advance_cycles=1/16)
+        expected = original.copy()
+        expected[6] = (expected[6] + 1/16) % 1.
+        self.assertEqual(aligned, expected)
+        self.assertTrue(torch.equal(motion.gait_offsets, torch.tensor(expected)))
 
     def test_transition_is_continuous_and_monotonic(self):
         speed=torch.linspace(.4,1.2,1001);cmd=torch.zeros((len(speed),3));cmd[:,0]=speed

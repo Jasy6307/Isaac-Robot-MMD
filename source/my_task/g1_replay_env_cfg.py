@@ -21,39 +21,16 @@ import isaaclab.envs.mdp as mdp
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 
 from isaaclab_assets import G1_29DOF_CFG, G1_INSPIRE_FTP_CFG  # isort: skip
+from source.train_workflow.utils.playback.baseline import (
+    G1_TPOSE_JOINT_POS,
+    G1_TPOSE_ROOT_POS,
+    G1_TPOSE_ROOT_QUAT_XYZW,
+)
 
-# T-pose 初始姿态：手臂水平外展 90°，腿部直立，与 MMD 基准姿态对齐
 G1_TPOSE_INIT_STATE = ArticulationCfg.InitialStateCfg(
-    pos=(0.0, 0.0, 0.76),
-    # pos=(0.0, 0.0, 1.0),
-    rot=(0, 0, 0.7071, 0.7071),  # Lab 3: XYZW (same 90-degree yaw)
-    joint_pos={
-        # 腿部：直立
-        ".*_hip_pitch_joint": 0.0,
-        ".*_knee_joint": 0.0,
-        ".*_ankle_pitch_joint": 0.0,
-        ".*_ankle_roll_joint": 0.0,
-        ".*_hip_roll_joint": 0.0,
-        ".*_hip_yaw_joint": 0.0,
-        # 躯干
-        "waist_.*_joint": 0.0,
-        # 手臂：T-pose，手臂水平外展 90°
-        "left_shoulder_pitch_joint": 0,
-        "left_shoulder_roll_joint": 1.047,
-        "left_shoulder_yaw_joint": 0,
-        "left_elbow_joint": 1.5708,
-        "left_wrist_.*_joint": 0.0,
-        # 手臂：T-pose，手臂水平外展 90°
-        "right_shoulder_pitch_joint": 0,
-        "right_shoulder_roll_joint": -1.047,
-        "right_shoulder_yaw_joint": 0,
-        "right_elbow_joint": 1.5708,
-        "right_wrist_.*_joint": 0.0,
-        # 手部：保持默认（G1 仅有 index/middle/thumb，无 ring/pinky）
-        ".*_index_.*": 0.0,
-        ".*_middle_.*": 0.0,
-        ".*_thumb_.*": 0.0,
-    },
+    pos=G1_TPOSE_ROOT_POS,
+    rot=G1_TPOSE_ROOT_QUAT_XYZW,
+    joint_pos=dict(G1_TPOSE_JOINT_POS),
     joint_vel={".*": 0.0},
 )
 

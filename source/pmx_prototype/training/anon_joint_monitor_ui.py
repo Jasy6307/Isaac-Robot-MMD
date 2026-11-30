@@ -1,5 +1,5 @@
 """A passive movement overview with optional detailed joint trends."""
-from anon_joint_monitor import MOTION_LEVELS, JointMonitorState, joint_label, joint_part, joint_part_rows
+from source.pmx_prototype.training.anon_joint_monitor import MOTION_LEVELS, JointMonitorState, joint_label, joint_part, joint_part_rows
 
 
 class JointMonitorWidget:

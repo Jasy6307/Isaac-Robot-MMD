@@ -1,0 +1,76 @@
+{
+  "training": {
+    "episode_seconds": 20,
+    "train_upper_std_cap": 0,
+    "train_freeze_obs_normalization": true,
+    "train_retention_weight": 13.0,
+    "train_retention_steps": 2,
+    "train_retention_batch_size": 2048,
+    "train_retention_clean_only": true,
+    "train_retention_mild_pushes": false,
+    "train_retention_fore_aft_pushes": false,
+    "amp_reward_diagnostics": false
+  },
+  "recovery": {
+    "standing_only": true,
+    "episode_probability": 0.85,
+    "weak_command_probability": 0.0,
+    "challenge_probability": 0.76,
+    "initial_delay_seconds": [1.6, 3.2],
+    "repeat_delay_seconds": [7.0, 8.5],
+    "recovery_window_seconds": 6.0,
+    "style_recovery_seconds": 5.2,
+    "style_floor": 0.52,
+    "recovery_balance_weight": 4.3,
+    "recovery_speed_scale_m_s": 0.22,
+    "recovery_fall_penalty": 7.0,
+    "corrective_steps": {
+      "minimum_impulse_m_s": 0.12,
+      "reference_grace_seconds": 4.0,
+      "style_floor": 0.15,
+      "landing_bonus": 1.45,
+      "trunk_weight": 1.7,
+      "capture_support": true,
+      "standing_brake_weight": 2.4
+    },
+    "light_m_s": [0.1, 0.35],
+    "challenge_m_s": [0.38, 0.76],
+    "sustained_balance_weight": 5.0,
+    "release_settle_weight": 5.0
+  },
+  "hold": {
+    "learning_rate": 0.000010,
+    "force_bounds_N": [38.0, 135.0],
+    "duration_weights": {
+      "0.55": 14, "0.75": 10, "1.00": 12, "1.25": 10, "1.50": 12, "1.75": 10, "2.00": 32
+    },
+    "azimuth_weights": [1.0, 1.18, 1.13, 1.13, 1.0, 1.0, 1.18, 1.0],
+    "long_force_bands": [
+      { "name": "70", "bounds_N": [70.0, 70.0], "weight": 16 },
+      { "name": "near_70", "bounds_N": [58.0, 79.0], "weight": 20 },
+      { "name": "95", "bounds_N": [95.0, 95.0], "weight": 17 },
+      { "name": "near_95", "bounds_N": [86.0, 105.0], "weight": 23 },
+      { "name": "between", "bounds_N": [79.0, 86.0], "weight": 12 },
+      { "name": "strong", "bounds_N": [105.0, 139.0], "weight": 12 }
+    ],
+    "release_focus": { "landing_bonus": 0.52, "settle_reward_per_s": 2.3, "fall_extra": 1.1 }
+  },
+  "amp": {
+    "learning_rate": 0.000007,
+    "force_bounds_N": [40.0, 125.0],
+    "duration_weights": {
+      "0.55": 6, "0.75": 5, "1.00": 5, "1.25": 4, "1.50": 7, "1.75": 7, "2.00": 66
+    },
+    "azimuth_weights": [1.08, 1.60, 1.48, 1.3, 1.05, 1.0, 1.62, 1.0],
+    "long_force_bands": [
+      { "name": "70", "bounds_N": [70.0, 70.0], "weight": 21 },
+      { "name": "near_70", "bounds_N": [64.0, 80.0], "weight": 23 },
+      { "name": "95", "bounds_N": [95.0, 95.0], "weight": 18 },
+      { "name": "near_95", "bounds_N": [86.0, 107.0], "weight": 30 },
+      { "name": "between", "bounds_N": [80.0, 86.0], "weight": 8 }
+    ],
+    "release_focus": { "landing_bonus": 0.62, "settle_reward_per_s": 2.6, "fall_extra": 1.4 },
+    "style_weight": 2.25,
+    "replay": { "steps": 3, "batch_size": 2048, "weight": 30.0 }
+  }
+}

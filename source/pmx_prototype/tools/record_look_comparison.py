@@ -6,6 +6,7 @@ _source_dir = _Path(__file__).resolve().parents[1]
 if str(_source_dir) not in _sys.path:
     _sys.path.insert(0, str(_source_dir))
 from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 from pathlib import Path
 import argparse
@@ -17,14 +18,14 @@ import time
 
 ROOT=PROJECT_ROOT
 sys.path.insert(0,str(ROOT))
-from source.pmx_prototype.appearance_defaults import LOOK_CHOICES
+from source.pmx_prototype.runtime.appearance_defaults import LOOK_CHOICES
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output',type=Path,default=ROOT/'media/recordings/IRIS_OUT_look_comparison_current')
 parser.add_argument('--compose-only',action='store_true')
 args=parser.parse_args()
 OUT=args.output.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
-ENCODER=next((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe'))
+ENCODER=find_ffmpeg()
 FONT=ROOT/'output/iris-out-physx-preview/comparison_font.ttc'
 if not FONT.exists():shutil.copyfile('C:/Windows/Fonts/msyh.ttc',FONT)
 font=FONT.relative_to(ROOT).as_posix()

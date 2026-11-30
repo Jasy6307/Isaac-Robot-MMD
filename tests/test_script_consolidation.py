@@ -23,6 +23,16 @@ class ConsolidationTests(unittest.TestCase):
         self.file.touch()
         self.arguments = ['--g1-h5', str(self.file), '--pmx-cache', str(self.file), '--g1-usd', str(self.file)]
 
+    def test_registered_workflow_targets_exist(self):
+        from sim_main import TOOL_GROUPS, WORKFLOWS, registered_tools
+
+        entries = [path for path, _ in WORKFLOWS.values()]
+        for mode in TOOL_GROUPS:
+            entries.extend(registered_tools(mode).values())
+        for path in entries:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+
     def test_layouts_and_clip_clock_preserve_historical_presets(self):
         for columns in range(2, 6):
             arguments = self.arguments.copy()

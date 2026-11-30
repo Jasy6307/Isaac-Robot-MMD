@@ -12,8 +12,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT
-from anon_secondary_stream import AnonSecondaryStream
-from secondary_profiles import DEFAULT_SECONDARY_PROFILE, DEFAULT_SECONDARY_QUALITY
+from source.pmx_prototype.runtime.anon_secondary_stream import AnonSecondaryStream
+from source.pmx_prototype.runtime.secondary_profiles import DEFAULT_SECONDARY_PROFILE, DEFAULT_SECONDARY_QUALITY
 
 
 def sha256(path):
@@ -47,7 +47,7 @@ def main():
         output=args.output, quality=DEFAULT_SECONDARY_QUALITY, physics_threads=16,
         skirt_edge_stride=1, secondary_profile=DEFAULT_SECONDARY_PROFILE,
         legacy_secondary_physics=False, reference_hair_compute=False, legacy_compute=False,
-        pmx=PROJECT_ROOT / 'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx',
+        pmx=PROJECT_ROOT / 'media/anon/Anon Chihaya.pmx',
     )
     stream = AnonSecondaryStream(settings, poses[0], manifest, links, SimpleNamespace(update=lambda: None))
     try:

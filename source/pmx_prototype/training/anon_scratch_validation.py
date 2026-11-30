@@ -16,7 +16,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-DEFAULT_ACCEPTANCE_INTERVAL = 1000
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_ACCEPTANCE_INTERVAL
 
 
 def write_json(path, value):
@@ -76,12 +76,13 @@ class ScratchValidation:
                  protocol='legacy_v1',speed_dependent_yaw=False,
                  idle_head=False,backward_walk=False,low_speed_after_full=False,record_full_video=False,
                  stand_seconds=None,integrated_low_speed=False,parallel_envs=None,stop_timing=None,
-                 backward_diagonal_run_speed=None,video_interval=None):
-        from locomotion_acceptance import CURRENT_PROTOCOL
+                 backward_diagonal_run_speed=None,video_interval=None,accept_final=False):
+        from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL
 
         self.run,self.output,self.root=Path(run).resolve(),Path(output).resolve(),Path(root)
         self.output.mkdir(parents=True,exist_ok=True);self.target=target
         self.interval=interval;self.validation_seconds=0.;self.history=[];self.training_offset=0.
+        self.accept_final=accept_final
         self.record_full_video=record_full_video
         self.video_interval=video_interval
         self.recording_seconds=0.
@@ -99,8 +100,8 @@ class ScratchValidation:
         if target=='latest_unified':
             baseline_path=self.root/'output/anon_locomotion/unified_walk_run/full8_final_cpu/report.json'
             self.unified_baseline={item['label']:item for item in json.loads(baseline_path.read_text(encoding='utf-8'))['segments']}
-            from diagnostics.evaluate_parallel_walk_run import PARALLEL_ENVS
-            from evaluate_unified_walk_run import (
+            from source.pmx_prototype.diagnostics.evaluate_parallel_walk_run import PARALLEL_ENVS
+            from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import (
                 EXTENDED_STAND_SECONDS, LOW_SPEED_CASE_COUNT, LOW_SPEED_SECONDS, full_backward_diagonal_run_speed,
                 full_stand_seconds, full_stop_timing, suite,
             )
@@ -129,7 +130,8 @@ class ScratchValidation:
                 speed_retention_basis='Measured-to-commanded speed ratio for each run segment.',
                 official_suite=f'{duration}-second complete latest unified walk/run acceptance',
                 required_slip_segments=['run_backward','run_left','run_right'],
-                schedule='Complete suite at each interval boundary and on the final checkpoint.',
+                schedule='Complete suite on the cumulative PPO iteration grid.',
+                accept_final=accept_final,
                 timing_rule='First passing sampled checkpoint is an upper bound; acceptance pauses excluded from active training time.')
             if self.record_full_video:
                 plan['video_interval_iterations'] = self.video_interval
@@ -175,7 +177,8 @@ class ScratchValidation:
         return self.validation_seconds + self.recording_seconds
 
     def due(self, completed, final_iteration):
-        return completed > 0 and (completed % self.interval == 0 or completed >= final_iteration)
+        return 0 < completed <= final_iteration and (
+            completed % self.interval == 0 or self.accept_final and completed == final_iteration)
 
     def audit_continuation(self, runner, checkpoint):
         manifest=json.loads((self.output/'manifest.json').read_text(encoding='utf-8'))
@@ -316,7 +319,7 @@ class ScratchValidation:
         combined_passed = bool(official and slip_passed and (not requires_low_speed or (low_speed and low_speed['passed'])))
         long_stand=None
         if self.current_protocol and combined_passed:
-            from evaluate_unified_walk_run import EXTENDED_STAND_SECONDS
+            from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import EXTENDED_STAND_SECONDS
             if self.stand_seconds < EXTENDED_STAND_SECONDS:
                 check=run_suite('long_stand_recheck',[
                     ('pivot_right',6,[0,0,-.6]),('stand_end',EXTENDED_STAND_SECONDS,[0,0,0])])
@@ -354,7 +357,7 @@ class ScratchValidation:
         passed=item.get('combined_passed',item['passed'])
         if item.get('video_scheduled', False):
             import torch
-            from diagnostics.anon_acceptance_video import record_acceptance_video
+            from source.pmx_prototype.diagnostics.anon_acceptance_video import record_acceptance_video
             started = time.perf_counter()
             write_json(self.output/'experiment_status.json',dict(phase='recording',**item))
             torch.cuda.empty_cache()

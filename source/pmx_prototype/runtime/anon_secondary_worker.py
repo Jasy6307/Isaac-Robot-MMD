@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT, config_path
-from secondary_profiles import SECONDARY_MODES
+from source.pmx_prototype.runtime.secondary_profiles import SECONDARY_MODES
 import argparse, json, time
 
 parser=argparse.ArgumentParser()
@@ -20,7 +20,7 @@ parser.add_argument('--reference-hair-compute',action='store_true')
 parser.add_argument('--legacy-compute',action='store_true')
 parser.add_argument('--secondary-mode',choices=SECONDARY_MODES,default='full')
 args=parser.parse_args()
-from anon_startup_progress import StartupJournal
+from source.pmx_prototype.runtime.anon_startup_progress import StartupJournal
 startup=StartupJournal(args.output,'secondary')
 startup.mark('engine')
 from isaacsim import SimulationApp
@@ -35,8 +35,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 import omni.usd
 from pxr import Gf,UsdGeom
-from physx_secondary import BodyMotion,PhysxSecondary
-from anon_policy_transport import connect_worker
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.training.anon_policy_transport import connect_worker
 
 class LiveBodyMotion(BodyMotion):
     live=None
@@ -52,7 +52,7 @@ try:
     manifest=init['manifest'];links=init['links']
     startup.mark('assets')
     motion=LiveBodyMotion(PROJECT_ROOT/'output/pmx_prototype/character.usdc',args.pmx,secondary_profile=args.profile)
-    from secondary_profiles import apply_secondary_mode
+    from source.pmx_prototype.runtime.secondary_profiles import apply_secondary_mode
     from copy import deepcopy
     base_settings=deepcopy(motion.rig_settings)
     base_settings.update(max_node_distance_from_target_m=2.,preview_skirt_edge_stride=args.skirt_edge_stride)

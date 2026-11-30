@@ -10,12 +10,12 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 from pathlib import Path
 import numpy as np
-from realtime_xpbd import RealtimeXPBD, InterpolatedXPBD, collider_poses
-from secondary_motion import simulate
+from source.pmx_prototype.runtime.realtime_xpbd import RealtimeXPBD, InterpolatedXPBD, collider_poses
+from source.pmx_prototype.runtime.secondary_motion import simulate
 
 root = PROJECT_ROOT
 s = RealtimeXPBD(root/'output/pmx_prototype/ji_le_jing_tu.usdc',
-                 root/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx')
+                 root/'media/anon/Anon Chihaya.pmx')
 targets, ca, cb = [], [], []
 for frame in range(64):
     p, q, wp, wq = s.body_pose(frame)

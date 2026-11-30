@@ -1,7 +1,7 @@
 # Copyright (c) 2022-2025, The Isaac Lab Project Developers.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""G1 VMD train environment configs (``Isaac-G1-Vmd-Train-C1/C2-v0``).
+"""Shared and historical G1 VMD training environment configs.
 
 * ``G1VmdTrainBaseEnvCfg`` - shared sim/obs/reward defaults for dance tracking.
 * ``G1VmdTrainC1EnvCfg`` - C1 floating-root residual env (legs learn around
@@ -19,6 +19,7 @@ from isaaclab.assets import ArticulationCfg, AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.visualizers import VisualizerCfg
 from isaaclab_physx.physics import PhysxCfg
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_TRAIN_ENVS
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -319,7 +320,7 @@ class G1VmdTrainBaseEnvCfg(ManagerBasedRLEnvCfg):
     C1/C2 inherit and override actions, events, terminations, and rewards.
     """
 
-    scene: G1VmdTrainSceneCfg = G1VmdTrainSceneCfg(num_envs=512, env_spacing=2.5)
+    scene: G1VmdTrainSceneCfg = G1VmdTrainSceneCfg(num_envs=DEFAULT_TRAIN_ENVS, env_spacing=2.5)
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
     rewards: RewardsCfg = RewardsCfg()
@@ -359,7 +360,7 @@ class G1VmdTrainC1EnvCfg(G1VmdTrainBaseEnvCfg):
     is disabled (see ``C1_*_NOISE_*`` in ``joint_groups``).
     """
 
-    scene: G1VmdTrainSceneCfg = G1VmdTrainSceneCfg(num_envs=512, env_spacing=2.5)
+    scene: G1VmdTrainSceneCfg = G1VmdTrainSceneCfg(num_envs=DEFAULT_TRAIN_ENVS, env_spacing=2.5)
     actions: C1ActionsCfg = C1ActionsCfg()
     events: C1EventCfg = C1EventCfg()
 

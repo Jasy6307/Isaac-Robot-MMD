@@ -9,13 +9,11 @@ def build_audit_low_speed_sampling(workspace, legacy_argv=None):
     execute = workspace.execute
     import json
     from pathlib import Path
-    import sys
     from types import SimpleNamespace
     import torch
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path[:0] = [str(SOURCE), str(SOURCE / 'motion')]
-    from unified_walk_run_reference import sample_commands
+    from source.pmx_prototype.motion.unified_walk_run_reference import sample_commands
     OUT = workspace.directory(ROOT / 'output/anon_locomotion/low_speed_diagnosis_20261117')
     CONFIGS = workspace.config_paths or {'original_scratch_recipe': ROOT / 'output/anon_locomotion/scratch_v8_unified_20261116_12288/config_override.json', 'sampling_only_7600': ROOT / 'output/anon_locomotion/pivot_ablation_preserved_20261116/sampling_only.json', 'latest_scratch_recipe': ROOT / 'output/anon_locomotion/scratch_split_20261117/config.json'}
 
@@ -76,13 +74,11 @@ def build_verify_low_speed_fix(workspace, legacy_argv=None):
     execute = workspace.execute
     import json
     from pathlib import Path
-    import sys
     import torch
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path[:0] = [str(SOURCE), str(SOURCE / 'diagnostics')]
-    from audit_low_speed_sampling import environment, flags
-    from unified_walk_run_reference import sample_commands
+    from source.pmx_prototype.diagnostics.audit_low_speed_sampling import environment, flags
+    from source.pmx_prototype.motion.unified_walk_run_reference import sample_commands
 
     def main():
         torch.set_num_threads(2)

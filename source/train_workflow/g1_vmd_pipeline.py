@@ -9,9 +9,7 @@ import argparse
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -20,41 +18,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0,str(ROOT))
 
 from source.paths import DANCE_DIR, resolve_dance_asset
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 
 def validate_final_joint_limits(path):
     import h5py
+    from source.train_workflow.utils.format.hdf5 import read_joint_channels
     from source.train_workflow.utils.motion.joint_constraints import validate_joint_positions
     with h5py.File(path) as stream:
-        names=list(stream['joint_names'].asstr()[:])
-        absolute=stream['joint_pos_delta'][:]+stream.attrs['record_baseline_joint_pos']
-        fps=float(stream.attrs['fps'])
+        names, delta, fps = read_joint_channels(stream)
+        absolute = delta + stream.attrs['record_baseline_joint_pos']
     return validate_joint_positions(absolute,names,fps,ROOT/'assets/g1_29dof_o6_hand_V3.usd')
-
-
-def find_ffmpeg(explicit=None):
-    if explicit:
-        path = Path(explicit).resolve()
-        if not path.is_file():
-            raise FileNotFoundError(path)
-        return str(path)
-    found = shutil.which("ffmpeg")
-    if found:
-        return found
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError, FileNotFoundError):
-        pass
-    # The binary is standalone: it can be shared with another local Python
-    # installation without importing that installation's Python packages.
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        candidates = sorted((Path(appdata) / "Python").glob(
-            "Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe"))
-        if candidates:
-            return str(candidates[-1])
-    raise RuntimeError("FFmpeg is required; install imageio-ffmpeg or pass --ffmpeg PATH")
 
 
 def run_step(label, command):

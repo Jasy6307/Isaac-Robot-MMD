@@ -39,8 +39,8 @@ finally:
 from scipy.spatial.transform import Rotation
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 
-from convert_pmx import read_pmx
-from load_vmd import align_vectors
+from source.pmx_prototype.convert_pmx import read_pmx
+from source.pmx_prototype.load_vmd import align_vectors
 
 
 @njit(cache=True)
@@ -409,7 +409,7 @@ def bake(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pmx', type=Path, default=Path('media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'))
+    parser.add_argument('--pmx', type=Path, default=Path('media/anon/Anon Chihaya.pmx'))
     parser.add_argument('--usd', type=Path, default=Path('output/pmx_prototype/ji_le_jing_tu.usdc'))
     parser.add_argument('--output', type=Path, default=Path('output/pmx_prototype/ji_le_jing_tu_physics.usdc'))
     parser.add_argument('--frames', type=int, default=0, help='0: entire dance; positive: bounded trial')

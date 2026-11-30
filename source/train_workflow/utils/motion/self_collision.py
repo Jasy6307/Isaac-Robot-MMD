@@ -11,11 +11,13 @@ import ast
 from dataclasses import dataclass
 import math
 from pathlib import Path
-import re
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 import torch
+
+from source.paths import REPO_ROOT
+from source.train_workflow.utils.playback.baseline import playback_baseline as _playback_baseline
 
 
 @dataclass
@@ -42,17 +44,17 @@ class Shape:
 
 
 def playback_baseline(names: list[str], cfg_path: Path) -> np.ndarray:
-    """Read the same T-pose offsets used by replay without booting Isaac Sim."""
+    """Compatibility for historical callers that pass a replay config path."""
+    cfg_path = Path(cfg_path).resolve()
+    if cfg_path == Path(REPO_ROOT, "source/my_task/g1_replay_env_cfg.py").resolve():
+        return _playback_baseline(names)
     tree = ast.parse(cfg_path.read_text(encoding="utf-8"))
     call = next(
         node.value for node in tree.body if isinstance(node, ast.Assign)
         and any(isinstance(t, ast.Name) and t.id == "G1_TPOSE_INIT_STATE" for t in node.targets)
     )
     defaults = ast.literal_eval(next(k.value for k in call.keywords if k.arg == "joint_pos"))
-    return np.array([
-        next((v for expression, v in defaults.items() if re.fullmatch(expression, name)), 0.0)
-        for name in names
-    ], dtype=np.float32)
+    return _playback_baseline(names, joint_pos=defaults)
 
 
 def _quat_matrix(quat) -> np.ndarray:

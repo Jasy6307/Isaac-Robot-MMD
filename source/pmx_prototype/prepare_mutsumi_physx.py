@@ -6,7 +6,7 @@ import argparse
 import json
 import numpy as np
 from pxr import Usd, UsdSkel, UsdGeom, Gf, Vt
-from convert_pmx import read_pmx
+from source.pmx_prototype.convert_pmx import read_pmx
 
 ROOT=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser()

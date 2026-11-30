@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT,config_path
-from secondary_profiles import SECONDARY_MODES,apply_secondary_mode
+from source.pmx_prototype.runtime.secondary_profiles import SECONDARY_MODES,apply_secondary_mode
 import argparse,json,time,gc,os
 startup_started=time.perf_counter();startup_phases={}
 
@@ -29,7 +29,7 @@ startup_phases['app_ready']=time.perf_counter()-startup_started
 import numpy as np
 import omni.usd
 from pxr import Usd,UsdGeom,UsdSkel,Vt
-from physx_secondary import BodyMotion,PhysxSecondary
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion,PhysxSecondary
 physics=connection=None
 gc_probe=None;gc_events=[];gc_ticks={}
 try:
@@ -81,7 +81,7 @@ try:
             16 if a.quality=='cloth' else 8 if physics.hair_quality else 4),
         hair_constraint_solver=motion.rig_settings.get('hair_constraint_solver'),worker_prefetch_frames=1)
     if a.address:
-        from anon_policy_transport import connect_worker
+        from source.pmx_prototype.training.anon_policy_transport import connect_worker
         connection=connect_worker(a.address,a.authkey)
         connection.send(dict(seq=-1,metadata=metadata))
     costs=[];audit_p=[];audit_q=[];audit_particles=[];seq=loops=total_steps=playback_steps=0

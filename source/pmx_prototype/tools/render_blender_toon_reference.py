@@ -16,7 +16,7 @@ from mathutils import Vector
 
 ROOT = PROJECT_ROOT
 sys.path.insert(0, str(SOURCE_DIR))
-from convert_pmx import read_pmx
+from source.pmx_prototype.convert_pmx import read_pmx
 
 OUT = ROOT/'output/blender-toon-reference'
 meta = json.loads((OUT/'matched_pose.reference.json').read_text())

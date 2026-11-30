@@ -27,6 +27,14 @@ python source\pmx_prototype\tools\preview_dance.py --model mutsumi --dance ni_zu
 python source\pmx_prototype\tools\preview_dance.py --model mutsumi --dance hal_ia_yeah_oh_ahhh_oh --resolution 2k
 ```
 
+睦的 Deep Blue Town 表情试验可用 `--vmd-expressions` 指定原舞蹈的 VMD。
+
+```powershell
+python source\pmx_prototype\tools\preview_dance.py --model mutsumi --dance deepbluetown --resolution 1k --vmd-expressions media\dance\deepbluetown\deepbluetown.vmd
+```
+
+表情权重随源动作帧线性插值。支持与 PMX 同名的顶点 morph，启动日志 `VMD_EXPRESSIONS` 列出匹配结果和缺少目标的活跃轨道。用 `record_cached_secondary.py` 录制同样的表情时，同时传入 `--pmx` 和 `--vmd-expressions`。
+
 `irisout`、`jilejingtu` 也可分别作为 `IRIS_OUT`、`ji_le_jing_tu` 的别名；名称不区分大小写。`--list-dances` 列出舞蹈；已退役的 Galaxias 不提供。
 
 无实时物理的性能对照：

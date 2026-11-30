@@ -1,7 +1,7 @@
 """Minimal PMX -> animated UsdSkel prototype, using Isaac Sim's bundled USD.
 
 Mesh/material/bone sections are read; physics=True also reads rigid bodies and
-spring joints after skipping morph/display records. SDEF/QDEF are approximated by
+spring joints, and vertex_morphs=True reads vertex offsets. SDEF/QDEF are approximated by
 linear skinning; morphs, append translation, IK and MMD physics are not evaluated.
 Append rotations are evaluated in common rest axes for the demonstration.
 The source PMX and textures are never modified.
@@ -48,7 +48,7 @@ class Reader:
         return n
 
 
-def read_pmx(path, physics=False):
+def read_pmx(path, physics=False, *, vertex_morphs=False):
     r = Reader(path.read_bytes())
     if r.take(4) != b'PMX ':
         raise ValueError('Expected PMX signature')
@@ -142,15 +142,27 @@ def read_pmx(path, physics=False):
     result = dict(name=name, english=english, comment=comment,
                 vertices=vertices, indices=indices, textures=textures,
                 materials=materials, bones=bones, weight_types=dict(kinds))
-    if physics:
-        for _ in range(r.count()):
-            r.text(); r.text()
+    if physics or vertex_morphs:
+        morphs = {}
+        for index in range(r.count()):
+            morph_name = r.text()
+            r.text()
             r.take(1)
             kind = r.unpack('B')
-            sizes = {0: morph_size + 4, 1: vertex_size + 12, 2: bone_size + 28,
-                     **{i: vertex_size + 16 for i in range(3, 8)},
-                     8: material_size + 113, 9: morph_size + 4, 10: rigid_size + 25}
-            r.take(r.count() * sizes[kind])
+            count = r.count()
+            if vertex_morphs and kind == 1:
+                offsets = [(r.index(vertex_size, True), r.unpack('3f')) for _ in range(count)]
+                if any(vertex >= len(vertices) for vertex, _ in offsets):
+                    raise ValueError(f'Invalid vertex index in PMX morph {morph_name!r}')
+                morphs[index] = (morph_name, offsets)
+            else:
+                sizes = {0: morph_size + 4, 1: vertex_size + 12, 2: bone_size + 28,
+                         **{i: vertex_size + 16 for i in range(3, 8)},
+                         8: material_size + 113, 9: morph_size + 4, 10: rigid_size + 25}
+                r.take(count * sizes[kind])
+        if vertex_morphs:
+            result['vertex_morphs'] = morphs
+    if physics:
         for _ in range(r.count()):
             r.text(); r.text(); r.take(1)
             for _ in range(r.count()):

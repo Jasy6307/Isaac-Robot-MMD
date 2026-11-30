@@ -7,8 +7,8 @@ import argparse,json
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from full_motion_reference import FullMotionReference
-from unified_walk_run_reference import prepare,sample
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
+from source.pmx_prototype.motion.unified_walk_run_reference import prepare,sample
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--rollout',type=Path,required=True);p.add_argument('--config',type=Path,required=True);p.add_argument('--output',type=Path,required=True)

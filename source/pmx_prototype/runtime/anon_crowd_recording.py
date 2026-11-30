@@ -1,18 +1,18 @@
 """Encode one rendered frame per control step, with explicit simulation timing."""
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
 
+import source_layout
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg as _find_ffmpeg
+
 
 def find_ffmpeg():
-    executable=shutil.which('ffmpeg')
-    if executable:return executable
-    candidates=sorted((Path.home()/'AppData/Roaming/Python').glob('Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe'))
-    if not candidates:raise FileNotFoundError('ffmpeg is required for --record-video')
-    return str(candidates[-1])
+    executable = _find_ffmpeg(required=False)
+    if executable is None:
+        raise FileNotFoundError('ffmpeg is required for --record-video')
+    return executable
 
 
 class CrowdVideoRecorder:

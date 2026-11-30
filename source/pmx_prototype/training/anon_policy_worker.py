@@ -25,7 +25,7 @@ parser.add_argument('--physics-threads',type=int)
 parser.add_argument('--manual-reset-only',action='store_true')
 parser.add_argument('--joint-telemetry',action='store_true',help='Read-only articulation monitoring for the inspector')
 args=parser.parse_args()
-from anon_startup_progress import StartupJournal
+from source.pmx_prototype.runtime.anon_startup_progress import StartupJournal
 startup=StartupJournal(args.ipc.parent,'policy')
 startup.mark('engine')
 extra=[] if args.physics_threads is None else [f'--/persistent/physics/numThreads={args.physics_threads}']
@@ -39,14 +39,15 @@ from rsl_rl.runners import OnPolicyRunner
 
 env=None
 connection=None
+load_controller=None
 result=0
 try:
     torch.set_num_threads(1)
-    from anon_policy_catalog import identify,label_for
-    from anon_config_compat import clean_legacy_config
-    from command_plan import yaw_speed_limit
-    from locomotion_acceptance import inspector_planar_speed_limit
-    from anon_environment import create_environment
+    from source.pmx_prototype.training.anon_policy_catalog import identify,label_for
+    from source.pmx_prototype.training.anon_config_compat import clean_legacy_config
+    from source.pmx_prototype.training.command_plan import yaw_speed_limit
+    from source.pmx_prototype.training.locomotion_acceptance import inspector_planar_speed_limit
+    from source.pmx_prototype.training.anon_environment import create_environment
 
     path=args.checkpoint
     active=identify(path)
@@ -71,7 +72,7 @@ try:
     env.max_episode_length=round(3600/env.dt)
     startup.mark('network',path.name)
     runner=OnPolicyRunner(env,agent,log_dir=None,device=args.body_device)
-    if config.get('guarded_recovery_actor',False):
+    if config.get('guarded_recovery_actor') or config.get('unified_right_turn_actor'):
         runner.load(str(path),load_cfg={'actor':True},map_location=args.body_device)
     else:
         runner.load(str(path),map_location=args.body_device)
@@ -83,24 +84,34 @@ try:
     env.reset(env.ids)
     if not config.get('full_motion_path'):env.commands.zero_()
     env.refresh()
+    if load_reference_config := config.get('standing_load_reference'):
+        from source.pmx_prototype.training.anon_standing_load import StandingLoadPolicy, load_reference
+
+        reference = load_reference(policy, load_reference_config, env.device)
+        # Use the force receipts from completed physics steps in the manual viewer.
+        load_controller = StandingLoadPolicy(env, reference, policy, recorded_force=True)
+        applied_load = torch.zeros((1, 2), device=env.device)
     args.ipc.mkdir(parents=True,exist_ok=True)
     if args.address:
-        from anon_policy_transport import connect_worker
+        from source.pmx_prototype.training.anon_policy_transport import connect_worker
         connection=connect_worker(args.address,args.authkey)
     joint_reader=None
     if args.joint_telemetry:
-        from anon_joint_telemetry import JointTelemetry
+        from source.pmx_prototype.training.anon_joint_telemetry import JointTelemetry
         joint_reader=JointTelemetry(env)
     import omni.usd
+    from source.pmx_prototype.training.anon_character_push import apply_drag_during_step, apply_requested_push
     stage_id=int(omni.usd.get_context().get_stage_id())
     def publish(seq,done=False,reset=False,reason='',turn_state=None,fallen=False,
-                requested=None,planar_limit=None):
+                requested=None,planar_limit=None,push=None,drag=None):
         state=dict(seq=seq,poses=env.poses[0].cpu().numpy(),
                    velocity=env.logical_vel[0].cpu().numpy(),command=env.commands[0].cpu().numpy(),done=done,reset=reset,link_names=env.links,
                    policy_id=active,reset_reason=reason,worker_pid=os.getpid(),
                    physics_stage_id=stage_id,checkpoint=checkpoint)
         state['fallen']=fallen
         state['restart']=reset or (done and not fallen)
+        if push is not None:state['applied_push_json']=json.dumps(push)
+        if drag is not None:state['applied_drag_json']=json.dumps(drag)
         if joint_reader is not None:
             try:
                 state.update(joint_reader.read(env,reset=seq==-1 or state['restart']))
@@ -123,6 +134,9 @@ try:
             state['planar_speed_limit'] = planar_limit
         if seq==-1:state['config_json']=json.dumps(config)
         if seq==-1:state['catalog_json']=json.dumps(catalog)
+        if load_controller is not None:
+            state['standing_load_blend'] = float(load_controller.blend[0])
+            state['standing_load_feedback_N'] = load_controller.previous[0].cpu().numpy()
         if connection is not None:
             connection.send(state)
             return
@@ -156,10 +170,15 @@ try:
                 config['runtime_manual_reset_only'] = manual_reset_only
             reset=bool(data.get('reset',False))
             reason=('acceptance_group' if acceptance_inputs else 'user') if reset else ''
-            if reset:env.reset(env.ids)
+            if reset:
+                env.reset(env.ids)
+                if load_controller is not None:
+                    load_controller.reset()
+                    applied_load.zero_()
+            push=None
             if data.get('push_character'):
-                from anon_character_push import apply_requested_push
-                print('CHARACTER_PUSH',json.dumps(apply_requested_push(env,data['push_character'])),flush=True)
+                push=apply_requested_push(env,data['push_character'])
+                print('CHARACTER_PUSH',json.dumps(push),flush=True)
             requested = data['command']
             planar_limit = (inspector_planar_speed_limit(requested, config) if use_inspector_limits and not acceptance_inputs
                             else config.get('max_speed', .4))
@@ -174,7 +193,17 @@ try:
                 planned=env.next_planned_command()[0]
                 limit=yaw_speed_limit(planned[:2].norm(),config)
                 turn_state=torch.cat((env.commands[0],planned[2:3],limit.reshape(1)))
-            _,_,done,_=env.step(policy(observation))
+            action = (policy(observation) if load_controller is None else
+                      load_controller(observation, force_feedback=applied_load))
+            with apply_drag_during_step(env,data.get('drag_force') if not reset and not acceptance_inputs else None) as drag:
+                _,_,done,_=env.step(action)
+            if load_controller is not None:
+                applied_load.zero_()
+                if push is not None:
+                    applied_load[0] += torch.as_tensor(push['force'][:2], device=env.device) * (push['duration_seconds']/env.dt)
+                if drag is not None and drag['physics_substeps']:
+                    duration = drag['physics_substeps'] / config['physics_hz']
+                    applied_load[0] += torch.as_tensor(drag['force'][:2], device=env.device) * (duration/env.dt)
             env.refresh()
             ended=bool(done[0])
             fallen=manual_reset_only and ended
@@ -182,7 +211,7 @@ try:
             fall_event=fallen and (reset or not previously_fallen) if manual_reset_only else ended
             previously_fallen=fallen
             publish(seq,fall_event,reset,reason,turn_state,fallen=fallen,
-                    requested=requested,planar_limit=planar_limit)
+                    requested=requested,planar_limit=planar_limit,push=push,drag=drag)
             last=seq
 except Exception:
     import traceback
@@ -192,5 +221,6 @@ except Exception:
     (args.ipc/'error.txt').write_text(traceback.format_exc(),encoding='utf-8')
 finally:
     if connection is not None:connection.close()
+    if load_controller is not None:load_controller.close()
     if env is not None:env.close()
     app.close(exit_code=result)

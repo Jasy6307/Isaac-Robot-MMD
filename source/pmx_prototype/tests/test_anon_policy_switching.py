@@ -9,7 +9,7 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 import unittest
 from anon_inspector_controls import InspectorCommands
-from anon_policy_catalog import PRESETS,identify
+from anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT, PRESETS, WALK_RUN_V1_CHECKPOINT, identify, label_for
 
 WALK=dict(max_speed=.4,max_yaw=.6)
 RUN=dict(amp_forward_only=True,amp_forward_speed=1.2,max_speed=1.2,max_yaw=0.)
@@ -32,6 +32,10 @@ class PolicyCatalogTests(unittest.TestCase):
         self.assertTrue(PRESETS['walk'].is_file())
         for key,path in PRESETS.items():
             self.assertEqual(identify(path),key)
+
+    def test_unified_validation_versions_have_distinct_labels(self):
+        self.assertEqual(label_for('custom', {}, WALK_RUN_V1_CHECKPOINT), 'WALK + RUN | V1')
+        self.assertEqual(label_for('custom', {}, DEFAULT_INSPECTOR_CHECKPOINT), 'WALK + RUN | V2')
 
 
 if __name__=='__main__':unittest.main()

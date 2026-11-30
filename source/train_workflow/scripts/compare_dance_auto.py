@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PMX_SOURCE = ROOT/'source/pmx_prototype'
 ROBOT = ROOT/'assets/g1_29dof_o6_hand_V3.usd'
 ROBOT_GEOMETRY = ROOT/'assets/g1_29dof_o6_hand_V2.usdz'
-ANON = ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'
+ANON = ROOT/'media/anon/Anon Chihaya.pmx'
 FPS = 30
 LOOPBACK_PROBE = 'import socket; socket.setdefaulttimeout(3); a,b=socket.socketpair(); a.close(); b.close()'
 
@@ -150,7 +150,7 @@ def retarget(run, csv, source, count, leg_mode):
     from source.train_workflow.utils.grounding.motion import read_motion, write_motion
     from source.train_workflow.utils.grounding.smoothing import GroundProblem
     from source.train_workflow.utils.motion.joint_constraints import constrain_joint_positions, validate_joint_positions
-    from source.train_workflow.utils.motion.self_collision import playback_baseline
+    from source.train_workflow.utils.playback.baseline import G1_TPOSE_ROOT_POS, G1_TPOSE_ROOT_QUAT_WXYZ, playback_baseline
     from source.train_workflow.utils.playback.recorder import PlaybackH5Recorder
     from source.train_workflow.utils.playback.targets import (MotionRootTrackState, PlaybackUiDebugState,
                                                             compute_targets_for_motion_frame)
@@ -158,13 +158,13 @@ def retarget(run, csv, source, count, leg_mode):
     from source.train_workflow.utils.retarget.upper_body_ik import read_joints
 
     names = [j.name for j in read_joints(ROBOT) if j.axis is not None]
-    baseline = playback_baseline(names, ROOT/'source/my_task/g1_replay_env_cfg.py')
+    baseline = playback_baseline(names)
     frames = load_csv_motion(str(csv))
     indices = get_frame_indices(frames)
     bones = set().union(*(frame.keys() for frame in frames.values()))
     bone_frames = get_bone_frame_lists(frames, indices, bones)
-    anchor_pos = (0, 0, .76)
-    anchor_q = [2**-.5, 0, 0, 2**-.5]
+    anchor_pos = G1_TPOSE_ROOT_POS
+    anchor_q = list(G1_TPOSE_ROOT_QUAT_WXYZ)
     root_state = MotionRootTrackState(anchor_pos, anchor_q)
     debug = PlaybackUiDebugState()
     recorder = PlaybackH5Recorder.begin(source_csv=str(csv), runtime_joint_names=names,
@@ -275,7 +275,7 @@ def publish_training_motion(run, reference, baseline, final, input_hashes):
 
 
 def record_review_video(run, args, vmd, source, baseline, final, count):
-    from source.train_workflow.g1_vmd_pipeline import find_ffmpeg
+    from source.pmx_prototype.ffmpeg_path import find_ffmpeg
     from source.train_workflow.utils.grounding.dance_media import LABELS, bake_anon, record_comparison
     from source.train_workflow.utils.grounding.motion import sha256
 

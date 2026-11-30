@@ -13,9 +13,9 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 import torch
-from amp_motion_prior import AMPMotionPrior,features
-from full_motion_reference import FullMotionReference
-from evaluate_amp_forward import coordination
+from source.pmx_prototype.training.amp_motion_prior import AMPMotionPrior,features
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
+from source.pmx_prototype.diagnostics.evaluate_amp_forward import coordination
 
 p=argparse.ArgumentParser();p.add_argument('--checkpoint',type=Path,required=True);p.add_argument('--baseline',type=Path,required=True);p.add_argument('--candidate',type=Path,required=True);p.add_argument('--output',type=Path,required=True);args=p.parse_args()
 torch.set_num_threads(4)

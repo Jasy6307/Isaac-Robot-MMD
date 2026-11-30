@@ -13,7 +13,7 @@ from source_layout import PROJECT_ROOT, SOURCE_DIR, resolve_source
 
 import torch
 from torch import nn
-from full_motion_reference import FullMotionReference
+from source.pmx_prototype.motion.full_motion_reference import FullMotionReference
 
 
 def inverse_rotate(q,v):
@@ -35,7 +35,7 @@ class AMPMotionPrior:
         self.env=env;self.device=env.device;self.pending=[];self.replay=None
         self.mirror=None
         if env.cfg.get('amp_mirror_augmentation',False):
-            from lateral_symmetry import AnatomicalMirror
+            from source.pmx_prototype.training.lateral_symmetry import AnatomicalMirror
             self.mirror=AnatomicalMirror.from_env(env)
         self.window=4;windows=[]
         for path in env.cfg['amp_expert_paths']:

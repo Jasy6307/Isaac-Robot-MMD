@@ -20,19 +20,17 @@ def main(argv=None, *, preset='standard'):
     from scipy.spatial.transform import Rotation
     from omni.kit.viewport.utility import get_active_viewport,capture_viewport_to_file
     from source.train_workflow.utils.motion.self_collision import G1CollisionModel,Joint,_quat_matrix
+    from source.train_workflow.utils.format.hdf5 import read_joint_channels, read_root_deltas, world_root_rotation
     from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     from source.pmx_prototype.runtime.live_music import LiveMusic
     music=None
     try:
         with h5py.File(args.g1_h5, "r") as stream:
-            names = list(stream["joint_names"].asstr()[:])
-            joint_positions = (stream["joint_pos_delta"][:] +
-                               stream.attrs["record_baseline_joint_pos"])
-            root_positions = (stream["root_pos_delta"][:] +
-                              stream.attrs["record_root_anchor_pos"])
-            root_delta = stream["root_quat_delta_wxyz"][:]
+            names, delta, fps = read_joint_channels(stream)
+            joint_positions = delta + stream.attrs["record_baseline_joint_pos"]
+            root_pos_delta, root_delta = read_root_deltas(stream)
+            root_positions = root_pos_delta + stream.attrs["record_root_anchor_pos"]
             root_anchor = stream.attrs["record_root_anchor_quat_wxyz"]
-            fps = float(stream.attrs["fps"])
             retarget_mode = str(stream.attrs.get("retarget_mode", "unknown"))
             upper_method = str(stream.attrs.get("upper_body_retarget_method", ""))
             lower_method = str(stream.attrs.get("lower_body_retarget_method", ""))
@@ -85,10 +83,7 @@ def main(argv=None, *, preset='standard'):
         rotations, positions = g1_model.fk(torch.tensor(joint_positions, dtype=torch.float32))
         rotations = {name: value.numpy() for name, value in rotations.items()}
         positions = {name: value.numpy() for name, value in positions.items()}
-        root_rotation = (
-            Rotation.from_quat(root_delta[:, [1, 2, 3, 0]]) *
-            Rotation.from_quat(root_anchor[[1, 2, 3, 0]])
-        ).as_matrix()
+        root_rotation = world_root_rotation(root_delta, root_anchor).as_matrix()
         align = Rotation.from_euler("z", 180, degrees=True).as_matrix()
         layout=actor_layout(a)
         g1_offset=np.array([layout[0]['offset_x'],0.,a.actor_z_offset])
@@ -136,14 +131,15 @@ def main(argv=None, *, preset='standard'):
         publishers=[build_robot('/World/G1',rotations,positions,root_rotation,root_positions,g1_offset)]
         for actor in layout[1:-1]:
             with h5py.File(getattr(a,actor['option'])) as motion:
-                if list(motion['joint_names'].asstr()[:])!=names or len(motion['joint_pos_delta'])!=count or float(motion.attrs['fps'])!=fps:
+                lane_names, lane_delta, lane_fps = read_joint_channels(motion)
+                if lane_names != names or len(lane_delta) != count or lane_fps != fps:
                     raise ValueError('Comparison H5 timeline/joints differ')
                 if not motion.attrs.get('without_collision_validated',False):
                     raise ValueError('Comparison H5 collision validation missing')
-                q=motion['joint_pos_delta'][:]+motion.attrs['record_baseline_joint_pos']
-                rp=motion['root_pos_delta'][:]+motion.attrs['record_root_anchor_pos']
-                rw=(Rotation.from_quat(motion['root_quat_delta_wxyz'][:][:,[1,2,3,0]])*
-                    Rotation.from_quat(motion.attrs['record_root_anchor_quat_wxyz'][[1,2,3,0]])).as_matrix()
+                q = lane_delta + motion.attrs['record_baseline_joint_pos']
+                rp, rq = read_root_deltas(motion)
+                rp = rp + motion.attrs['record_root_anchor_pos']
+                rw = world_root_rotation(rq, motion.attrs['record_root_anchor_quat_wxyz']).as_matrix()
             r,p1=g1_model.fk(torch.tensor(q,dtype=torch.float32))
             publishers.append(build_robot(actor['root'],{k:v.numpy() for k,v in r.items()},
                 {k:v.numpy() for k,v in p1.items()},rw,rp,np.array([actor['offset_x'],0.,a.actor_z_offset])))
@@ -170,7 +166,7 @@ def main(argv=None, *, preset='standard'):
         if a.record_video:
             import subprocess,hashlib
             from PIL import Image
-            from source.train_workflow.g1_vmd_pipeline import find_ffmpeg
+            from source.pmx_prototype.ffmpeg_path import find_ffmpeg
             from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
             output=a.record_video;output.parent.mkdir(parents=True,exist_ok=True)
             partial=output.with_suffix('.partial.mp4')

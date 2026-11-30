@@ -9,11 +9,16 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from isaaclab.app import AppLauncher
 from source import sim_compat
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_TRAIN_ENVS, DEFAULT_ROLLOUT_STEPS
+from source.train_workflow.task_ids import G1_TRAIN_TASK_ID
+from source.train_workflow.utils.g1_training_scene import g1_mini_batches, make_g1_training_env
 parser=argparse.ArgumentParser()
 parser.add_argument("--bundle",type=Path,required=True)
 parser.add_argument("--output",type=Path,required=True)
 parser.add_argument("--iterations",type=int,default=100)
-parser.add_argument("--num_envs",type=int,default=8192)
+parser.add_argument("--num_envs",type=int,default=DEFAULT_TRAIN_ENVS)
+parser.add_argument("--num_steps_per_env",type=int,default=DEFAULT_ROLLOUT_STEPS)
+parser.add_argument("--ppo_mini_batches",type=int)
 parser.add_argument("--seed",type=int,default=42)
 parser.add_argument("--smoothing",action="store_true")
 parser.add_argument("--rate_weight",type=float,default=1.)
@@ -22,11 +27,15 @@ AppLauncher.add_app_launcher_args(parser)
 sim_compat.add_legacy_headless_arg(parser)
 args=parser.parse_args()
 if args.iterations<1 or args.num_envs<3:parser.error("Positive iteration count and >=3 environments required")
+if args.num_steps_per_env<1:parser.error("--num_steps_per_env must be positive")
+if args.ppo_mini_batches is not None and (
+    args.ppo_mini_batches < 1 or args.num_envs * args.num_steps_per_env % args.ppo_mini_batches
+):
+    parser.error("--ppo_mini_batches must be positive and divide the rollout size")
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
 import tempfile
-import gymnasium as gym
 import torch
 import source.my_task
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
@@ -45,6 +54,8 @@ def main():
     bundle=load_bundle(args.bundle);cfg=bundle["env_cfg"];agent=bundle["agent_cfg"]
     cfg.scene.num_envs=args.num_envs;cfg.seed=args.seed;cfg.sim.device=args.device
     agent.seed=args.seed;agent.device=args.device;agent.save_interval=25
+    agent.num_steps_per_env=args.num_steps_per_env
+    agent.algorithm.num_mini_batches=args.ppo_mini_batches or g1_mini_batches(args.num_envs,args.num_steps_per_env)
     agent.actor.freeze_base=False;agent.actor.freeze_normalization=True
     agent.algorithm.learning_rate=1.e-5;agent.algorithm.entropy_coef=.001
     if args.smoothing:configure(cfg,args.rate_weight,args.acceleration_weight)
@@ -52,7 +63,8 @@ def main():
     cfg.auto_jump_report.pop("last_validation",None)
     cfg.auto_jump_report["turn_continuation"]=dict(smoothing=args.smoothing,source=str(args.bundle.resolve()))
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,bundle["reference"])
-    wrapped=RslRlVecEnvWrapper(gym.make(bundle["task"],cfg=cfg),clip_actions=agent.clip_actions)
+    env = make_g1_training_env(G1_TRAIN_TASK_ID, cfg)
+    wrapped = RslRlVecEnvWrapper(env, clip_actions=agent.clip_actions)
     try:
         env=wrapped.unwrapped
         controller=AutoJumpController(env,cfg.auto_jump_report,args.output)
@@ -98,10 +110,10 @@ def main():
         export_cfg.events.reset_robot_joints.params.update(random_start=False,motion_start_seconds=0.,motion_start_choices=None,
             segment_seconds=cfg.actions.joint_pos.motion_window_seconds)
         save_bundle(args.output/"candidate.pt",checkpoint_path=checkpoint,reference=bundle["reference"],env_cfg=export_cfg,
-                    agent_cfg=agent,task=bundle["task"],dance=bundle["dance"])
+                    agent_cfg=agent,task=G1_TRAIN_TASK_ID,dance=bundle["dance"])
         controller.record_validation=True;controller.render_validation=False
         controller.validation_scene=save_validation_scene(args.output/"validation_media/scene.pt",env_cfg=export_cfg,
-                    reference=bundle["reference"],task=bundle["task"],report=controller.report)
+                    reference=bundle["reference"],task=G1_TRAIN_TASK_ID,report=controller.report)
         atomic_write_json(args.output/"progress.json",dict(phase="validation",completed=args.iterations,total=args.iterations))
         records=controller.validate_seeds(runner,wrapped,[args.seed+i for i in range(3)])
         coverage=continuous_coverage(records[0]);passed=QualitySelection.passed([coverage,*records])

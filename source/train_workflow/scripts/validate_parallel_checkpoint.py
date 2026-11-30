@@ -32,10 +32,10 @@ if args.audio:
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
 import torch
 import yaml
 import source.my_task
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 from source.my_task.motion_reference.motion_buffer import register_packaged_reference
@@ -63,7 +63,7 @@ def main():
     cfg.seed=args.seeds[0]
     if args.auto_motion_feedback:cfg.auto_motion_feedback=True
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,bundle["reference"])
-    wrapped=RslRlVecEnvWrapper(gym.make(bundle["task"],cfg=cfg),clip_actions=agent.get("clip_actions"))
+    wrapped = RslRlVecEnvWrapper(ManagerBasedRLEnv(cfg=cfg), clip_actions=agent.get("clip_actions"))
     try:
         controller=AutoJumpController(wrapped.unwrapped,cfg.auto_jump_report,args.output)
         controller.configure(1.);wrapped.unwrapped._auto_jump_controller=controller

@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
-import tempfile
 import time
 
 import numpy as np
 import torch
 
+from ..playback.baseline import playback_baseline
+from ..format.hdf5 import edit_hdf5_motion, read_joint_channels, read_root_deltas
 
 FRACTIONS = (.25, .5, .75)
 CLEARANCE = .0005
@@ -55,7 +54,6 @@ def repair_local_arrays(model, raw, fps, robot_usd, *, max_seconds=60., max_pass
     A time budget bounds pose restoration, never the obligation to remove
     collisions. The last accepted collision-free path is always retained.
     """
-    from .self_collision import playback_baseline
     from .joint_constraints import validate_joint_positions
     if not np.isfinite(max_seconds) or max_seconds<=0 or max_passes<1 or window_steps<1:
         raise ValueError('Local repair budgets must be positive')
@@ -82,7 +80,7 @@ def repair_local_arrays(model, raw, fps, robot_usd, *, max_seconds=60., max_pass
         return True
     if len(before):
         pairs=np.flatnonzero(np.any(initial<CLEARANCE-1e-7,axis=0));cols=affected_columns(model,pairs)
-        baseline=playback_baseline(model.names,Path(__file__).resolve().parents[4]/'source/my_task/g1_replay_env_cfg.py')
+        baseline=playback_baseline(model.names)
         # Use the project's neutral outward arms / separated-leg avoidance pose.
         # Escalation may change more posture, but never accepts an intersecting path.
         seeds=[cols,
@@ -154,16 +152,16 @@ def repair_local_arrays(model, raw, fps, robot_usd, *, max_seconds=60., max_pass
 
 def repair_local_reference_h5(source, output, robot_usd, progress=None, *, max_seconds=60.,window_steps=8):
     import h5py
-    from .self_collision import G1CollisionModel,playback_baseline
+    from .self_collision import G1CollisionModel
     from .joint_constraints import validate_joint_positions
-    root=Path(__file__).resolve().parents[4]
     source,output=Path(source).resolve(),Path(output).resolve()
     if source==output or output.exists():raise FileExistsError(f'Output already exists: {output}')
     source_hash=hashlib.sha256(source.read_bytes()).hexdigest();torch.set_num_threads(4)
     with h5py.File(source) as f:
-        names=list(f['joint_names'].asstr()[:]);delta=f['joint_pos_delta'][:];fps=float(f.attrs['fps'])
-        baseline=np.asarray(f.attrs.get('record_baseline_joint_pos',playback_baseline(names,root/'source/my_task/g1_replay_env_cfg.py')))
-        rq=f['root_quat_delta_wxyz'][:];rp=f['root_pos_delta'][:];valid=f['root_valid'][:].astype(bool)
+        names, delta, fps = read_joint_channels(f)
+        baseline=playback_baseline(names, attrs=f.attrs)
+        rp, rq = read_root_deltas(f)
+        valid = f['root_valid'][:].astype(bool)
     if (delta.ndim!=2 or not len(delta) or delta.shape[1]!=len(names) or len(set(names))!=len(names) or
         baseline.shape!=(len(names),) or not np.isfinite(delta).all() or not np.isfinite(baseline).all() or not np.isfinite(fps) or fps<=0):
         raise ValueError('Invalid recorded reference trajectory')
@@ -192,32 +190,18 @@ def repair_local_reference_h5(source, output, robot_usd, progress=None, *, max_s
         np.savez_compressed(output.with_suffix('.candidate.npz'),joint_pos=q,baseline=baseline)
         raise RuntimeError(f'Local collision repair did not pass within its budget; see {output.with_suffix(".collision.json")}')
     if hashlib.sha256(source.read_bytes()).hexdigest()!=source_hash:raise RuntimeError('Source changed during repair')
-    fd,temporary=tempfile.mkstemp(prefix='.collision-local-',suffix='.h5',dir=output.parent);os.close(fd)
-    try:
-        shutil.copy2(source,temporary)
-        with h5py.File(temporary,'r+') as f:
-            for key in list(f.attrs):
-                if key.startswith('collision_') or key in ('without_collision_validated','arm_motion_validated'):del f.attrs[key]
-            f['joint_pos_delta'][:]=result
-            f.attrs['without_collision_validated']=True
-            f.attrs['collision_repair_mode']='local'
-            f.attrs['collision_continuity_validated']=True
-            f.attrs['collision_continuity_validation']='authored joint rates; joint acceleration <= max(source,60rad/s2)'
-            f.attrs['collision_hand_geometry_mode']=model.hand_geometry_mode
-            f.attrs['collision_validation']=report['validation']
-            f.attrs['collision_reference_source_sha256']=source_hash
-            f.attrs['all_joint_constraints_validated']=True;f.attrs['mimic_constraints_validated']=True
-            # The optional global Cartesian gesture/absolute-motion budget was not run.
-            f.attrs['arm_motion_validated']=False
-        # Never expose an empty .h5 reservation: the UI can open it while
-        # polling and prevent replacement on Windows. Publish the closed,
-        # complete file atomically, with no overwrite on either platform.
-        if os.name=='nt':
-            os.rename(temporary,output)  # Windows rename fails if target exists.
-        else:
-            os.link(temporary,output)    # POSIX rename would overwrite a target.
-            os.unlink(temporary)
-    finally:
-        if os.path.exists(temporary):os.unlink(temporary)
+    with edit_hdf5_motion(source, output) as f:
+        for key in list(f.attrs):
+            if key.startswith('collision_') or key in ('without_collision_validated', 'arm_motion_validated'):
+                del f.attrs[key]
+        f['joint_pos_delta'][:] = result
+        f.attrs.update(
+            without_collision_validated=True, collision_repair_mode='local',
+            collision_continuity_validated=True,
+            collision_continuity_validation='authored joint rates; joint acceleration <= max(source,60rad/s2)',
+            collision_hand_geometry_mode=model.hand_geometry_mode, collision_validation=report['validation'],
+            collision_reference_source_sha256=source_hash, all_joint_constraints_validated=True,
+            mimic_constraints_validated=True, arm_motion_validated=False,
+        )
     if progress:progress('done',1,f'Saved {output.name} in {report["elapsed_seconds"]:.1f}s')
     return report

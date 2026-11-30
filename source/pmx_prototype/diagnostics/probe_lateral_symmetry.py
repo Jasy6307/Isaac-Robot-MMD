@@ -15,9 +15,9 @@ import source_layout
 def diagnose(env,runner,output,checkpoint):
     import numpy as np
     import torch
-    from lateral_symmetry import AnatomicalMirror
-    from amp_motion_prior import features
-    from unified_walk_run_reference import heading_velocity
+    from source.pmx_prototype.training.lateral_symmetry import AnatomicalMirror
+    from source.pmx_prototype.training.amp_motion_prior import features
+    from source.pmx_prototype.motion.unified_walk_run_reference import heading_velocity
     output.mkdir(parents=True,exist_ok=True);started=time.perf_counter()
     digest=hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest()
     mirror=AnatomicalMirror.from_env(env);actor=runner.alg.actor;actor.eval()
@@ -59,9 +59,9 @@ def diagnose(env,runner,output,checkpoint):
         amp_exact_mirror_score_difference_mean=float((scores-mirror_scores).mean()),
         amp_exact_mirror_score_difference_abs_mean=float((scores-mirror_scores).abs().mean()),cases=[])
     if args.verify_hooks:
-        from lateral_symmetry import configure,install_normalization,augmentation,paired_reference_std
+        from source.pmx_prototype.training.lateral_symmetry import configure,install_normalization,augmentation,paired_reference_std
         from rsl_rl.extensions import Symmetry
-        from amp_motion_prior import AMPMotionPrior
+        from source.pmx_prototype.training.amp_motion_prior import AMPMotionPrior
         models=[runner.alg.actor,runner.alg.critic]
         before=[{k:v.clone() for k,v in model.state_dict().items()} for model in models]
         original_updates=[model.update_normalization for model in models]
@@ -142,7 +142,7 @@ if __name__=='__main__':
     parser.add_argument('--verify-hooks',action='store_true',help='Verify real training hooks/gradients with zero optimizer steps')
     parser.add_argument('--config-override',type=Path)
     args=parser.parse_args()
-    import evaluate_unified_walk_run
+    from source.pmx_prototype.diagnostics import evaluate_unified_walk_run
     evaluate_unified_walk_run.evaluate=diagnose
     sys.argv=[str(SOURCE/'train_anon_locomotion.py'),'--mode','eval','--headless','--num-envs','32',
         '--checkpoint',str(args.checkpoint),'--output',str(args.output)]

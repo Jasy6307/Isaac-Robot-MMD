@@ -11,12 +11,10 @@ Example
 .. code-block:: powershell
 
     python source/train_workflow/g1_vmd_1_train.py `
-      --num_envs 2048 `
       --dance IRIS_OUT `
       --physics_hz 120 `
       --decimation 4 `
       --window_frames 230 `
-      --max_iterations 10000 `
       --run_note standard_30hz_half `
       --auto_motion_feedback `
       --headless
@@ -35,7 +33,9 @@ _WORKSPACE_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, "..", ".."))
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
-from source.train_workflow.task_ids import G1_TRAIN_TASK_ID, normalize_g1_train_task_id  # noqa: E402
+from source.train_workflow.task_ids import G1_TRAIN_TASK_ID  # noqa: E402
+from source.pmx_prototype.training.ppo_defaults import DEFAULT_ACCEPTANCE_INTERVAL, DEFAULT_TRAIN_ENVS, DEFAULT_ROLLOUT_STEPS
+from source.train_workflow.utils.g1_training_scene import g1_mini_batches, make_g1_training_env
 from source.train_workflow.utils.motion.resolve import (  # noqa: E402
     resolve_training_log_root,
     resolve_training_motion,
@@ -53,17 +53,19 @@ parser.add_argument("--robot", choices=("g1plus", "g1"), default="g1plus",
                     help="Dance body: G1+ O6 (default) or original G1 O6.")
 parser.add_argument(
     "--task",
-    type=normalize_g1_train_task_id,
     choices=(G1_TRAIN_TASK_ID,),
     default=G1_TRAIN_TASK_ID,
     help="G1 dance tracking task (default).",
 )
-parser.add_argument("--num_envs", type=int, default=512, help="Number of parallel envs.")
+parser.add_argument("--num_envs", type=int, default=DEFAULT_TRAIN_ENVS,
+                    help=f"Number of parallel training environments (default: {DEFAULT_TRAIN_ENVS}).")
 parser.add_argument(
-    "--max_iterations", type=int, default=None, help="Override PPO iterations."
+    "--max_iterations", type=int, default=None,
+    help="Use the fixed-budget curriculum for this many additional PPO iterations. Default: train until acceptance.",
 )
-parser.add_argument("--num_steps_per_env",type=int,default=None,
-                    help="Control steps collected per environment per PPO iteration; episodes continue across iterations. Auto-Jump default: 48.")
+parser.add_argument("--num_steps_per_env", type=int, default=DEFAULT_ROLLOUT_STEPS,
+                    help=f"Control steps collected per environment per PPO iteration (default: {DEFAULT_ROLLOUT_STEPS}).")
+parser.add_argument("--ppo_mini_batches", type=int, help="Override PPO mini-batches per epoch.")
 parser.add_argument("--seed", type=int, default=42, help="RNG seed.")
 parser.add_argument(
     "--physics_hz",
@@ -164,10 +166,10 @@ parser.add_argument("--load_run", type=str, default=None, help="Run folder to re
 parser.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file.")
 parser.add_argument("--checkpoint_dir", type=str, default=None,
                     help="Source run directory; omitted --checkpoint selects its latest .pt (requires --resume).")
-parser.add_argument("--auto_jump_interval", type=int, default=250,
-                    help="Shared PPO iteration interval for sampling updates and validation (positive; default 250).")
-parser.add_argument("--auto_jump_probe_start_fraction", type=float, default=0.2,
-                    help="Skip full validation and video until this fraction of the cumulative iteration budget. 0 keeps every probe.")
+parser.add_argument("--auto_jump_interval", type=int,
+                    help=f"Override both intervals (default: sampler 250, acceptance {DEFAULT_ACCEPTANCE_INTERVAL} cumulative PPO iterations).")
+parser.add_argument("--auto_jump_probe_start_fraction", type=float, default=0.,
+                    help="In fixed-budget mode, start validation at this fraction of the cumulative budget (default: 0).")
 parser.add_argument("--auto_jump_review", type=str, default=None, help="Reference-hash-bound support review JSON.")
 parser.add_argument("--auto_jump_repair", action="store_true", help="Low-LR continuation mixing support reviews, retained jumps and full motion.")
 parser.add_argument("--auto_jump_tail_only", action="store_true",
@@ -181,14 +183,14 @@ parser.add_argument("--auto_jump_check_starts", type=float, nargs="+", default=N
 parser.add_argument("--auto_quality_profile", type=str, default=None,
                     help="Frozen reference-bound quality JSON; default uses a matching accepted profile or generic limits.")
 parser.add_argument("--auto_quality_patience", type=int, default=3,
-                    help="Consecutive qualified checkpoints required to recommend manual visual review; never stops training.")
+                    help="Consecutive full-motion confirmations to finish adaptive training (default: 3).")
 parser.add_argument("--no_auto_validation_record",dest="auto_validation_record",action="store_false",default=True,
                     help="Disable saving actual full-validation poses for later video rendering (enabled by default, headless-compatible).")
 parser.add_argument("--no_auto_validation_video",dest="auto_validation_video",action="store_false",default=True,
                     help="Only save validation poses; disable the single synchronized multi-seed MP4 after each parallel full check.")
 add_reference_video_arguments(parser)
-parser.add_argument("--no_auto_quality_early_stop", dest="auto_quality_early_stop",action="store_false",default=False,
-                    help="Compatibility option: training always continues to the iteration limit or a manual stop.")
+parser.add_argument("--no_auto_quality_early_stop", dest="fixed_budget", action="store_true",
+                    help="Use fixed-budget training (compatibility option).")
 parser.add_argument(
     "--video",
     action="store_true",
@@ -216,14 +218,29 @@ parser.add_argument(
 AppLauncher.add_app_launcher_args(parser)
 sim_compat.add_legacy_headless_arg(parser)
 args_cli = parser.parse_args()
-if args_cli.num_steps_per_env is not None and args_cli.num_steps_per_env < 1:
+args_cli.adaptive_curriculum = args_cli.max_iterations is None and not (
+    args_cli.fixed_budget or args_cli.auto_jump_repair or args_cli.auto_jump_tail_only
+)
+if args_cli.max_iterations is not None and args_cli.max_iterations < 1:
+    parser.error("--max_iterations must be positive")
+if args_cli.num_envs < 3:
+    parser.error("--num_envs must be at least 3 for Auto-Jump validation")
+if args_cli.num_steps_per_env < 1:
     parser.error("--num_steps_per_env must be positive")
+if args_cli.ppo_mini_batches is not None and (
+    args_cli.ppo_mini_batches < 1 or args_cli.num_envs * args_cli.num_steps_per_env % args_cli.ppo_mini_batches
+):
+    parser.error("--ppo_mini_batches must be positive and divide the rollout size")
 if args_cli.checkpoint_dir and not args_cli.resume:
     parser.error("--checkpoint_dir requires --resume")
-if args_cli.auto_jump_interval < 1:
+if args_cli.auto_jump_interval is not None and args_cli.auto_jump_interval < 1:
     parser.error("--auto_jump_interval must be positive")
+args_cli.auto_jump_sampling_interval = args_cli.auto_jump_interval or 250
+args_cli.auto_jump_interval = args_cli.auto_jump_interval or DEFAULT_ACCEPTANCE_INTERVAL
 if not 0 <= args_cli.auto_jump_probe_start_fraction <= 1:
     parser.error("--auto_jump_probe_start_fraction must be between 0 and 1")
+if args_cli.adaptive_curriculum and args_cli.auto_jump_probe_start_fraction:
+    parser.error("--auto_jump_probe_start_fraction requires the fixed-budget curriculum; use --max_iterations")
 if args_cli.auto_quality_patience < 1:
     parser.error("--auto_quality_patience must be positive")
 if args_cli.physics_hz is not None and (
@@ -259,7 +276,6 @@ if args_cli.video:
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
-import gymnasium as gym  # noqa: E402
 import h5py  # noqa: E402
 import torch  # noqa: E402
 from datetime import datetime  # noqa: E402
@@ -398,27 +414,32 @@ def main() -> None:
         if not args_cli.resume or not auto_report["support_windows"]:
             raise ValueError("Repair requires --resume and --auto_jump_review with support windows")
         auto_report["repair_training"] = True
-        agent_cfg.num_steps_per_env = 30
 
-    if args_cli.max_iterations is not None:
+    if args_cli.adaptive_curriculum:
+        agent_cfg.max_iterations = None
+    elif args_cli.max_iterations is not None:
         agent_cfg.max_iterations = int(args_cli.max_iterations)
-    if args_cli.num_steps_per_env is not None:
-        agent_cfg.num_steps_per_env = int(args_cli.num_steps_per_env)
+    agent_cfg.num_steps_per_env = args_cli.num_steps_per_env
+    agent_cfg.algorithm.num_mini_batches = args_cli.ppo_mini_batches or g1_mini_batches(
+        env_cfg.scene.num_envs, agent_cfg.num_steps_per_env)
     if args_cli.turn_smoothing:
         from source.my_task.mdp.turn_smoothing import configure
 
         configure(env_cfg)
     if args_cli.auto_motion_feedback:
         env_cfg.auto_motion_feedback = True
-    if agent_cfg.max_iterations < 1:
+    if agent_cfg.max_iterations is not None and agent_cfg.max_iterations < 1:
         raise ValueError("G1 dance tracking requires at least one learning iteration")
     batch_steps=int(env_cfg.scene.num_envs)*int(agent_cfg.num_steps_per_env)
     print(f"[PPO采样] 每环境每iter {agent_cfg.num_steps_per_env} 控制步 "
           f"({agent_cfg.num_steps_per_env/control_hz_from_env_cfg(env_cfg):.2f}s) | "
           f"{env_cfg.scene.num_envs}环境 | 每iter {batch_steps:,}条样本 | "
           f"{agent_cfg.algorithm.num_learning_epochs}轮学习 / {agent_cfg.algorithm.num_mini_batches}个小批次")
-    print(f"[PPO预算] 本次 {agent_cfg.max_iterations} iter，共 {batch_steps*int(agent_cfg.max_iterations):,}条训练样本（不含验收）；"
-          "采样段结束后继续原回合，不因iter结束重置机器人")
+    if agent_cfg.max_iterations is None:
+        print("[PPO课程] 分段达标后切换阶段，整段连续验收通过后自动结束")
+    else:
+        print(f"[PPO预算] 本次 {agent_cfg.max_iterations} iter，共 "
+              f"{batch_steps * agent_cfg.max_iterations:,} 条训练样本（不含验收）")
     agent_cfg.seed = int(args_cli.seed)
     if args_cli.resume:
         agent_cfg.resume = True
@@ -476,7 +497,7 @@ def main() -> None:
             video_interval=video_interval, video_length=int(args_cli.video_length),
         )]
 
-    env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
+    env = make_g1_training_env(args_cli.task, env_cfg, render_mode="rgb_array" if args_cli.video else None)
     validate_ground_contacts(env.unwrapped)
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 

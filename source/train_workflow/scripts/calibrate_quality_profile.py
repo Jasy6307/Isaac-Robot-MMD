@@ -22,9 +22,9 @@ args=parser.parse_args()
 sim_compat.prepare_launcher_args(args,default_visualizer="none")
 app=AppLauncher(args).app
 
-import gymnasium as gym
 import numpy as np
 import source.my_task
+from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 from rsl_rl.runners import OnPolicyRunner
 from source.train_workflow.utils.deployment import load_bundle
@@ -37,7 +37,7 @@ def main():
     bundle=load_bundle(args.bundle);cfg=bundle["env_cfg"];agent=bundle["agent_cfg"]
     cfg.scene.num_envs=args.num_envs;cfg.sim.device=args.device;agent.device=args.device
     register_packaged_reference(cfg.actions.joint_pos.motion_h5_path,bundle["reference"])
-    wrapped=RslRlVecEnvWrapper(gym.make(bundle["task"],cfg=cfg),clip_actions=agent.clip_actions)
+    wrapped = RslRlVecEnvWrapper(ManagerBasedRLEnv(cfg=cfg), clip_actions=agent.clip_actions)
     controller=AutoJumpController(wrapped.unwrapped,cfg.auto_jump_report,args.output)
     controller.quality_profile=(resolve_profile(controller.report,args.verify_profile) if args.verify_profile else generic_profile(controller.report))
     controller.configure(1.)

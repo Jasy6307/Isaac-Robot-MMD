@@ -10,12 +10,10 @@ def build_audit_scratch_acceptance_limits(workspace, legacy_argv=None):
     import argparse
     import json
     from pathlib import Path
-    import sys
     import numpy as np
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
-    sys.path[:0] = [str(SOURCE), str(SOURCE / 'diagnostics')]
-    from evaluate_unified_walk_run import command, linear_tracking_error, yaw_tracking_error
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import command, linear_tracking_error, yaw_tracking_error
 
     def failures(s, report):
         result = []
@@ -105,7 +103,6 @@ def build_smoke_acceptance_v2(workspace, legacy_argv=None):
     import os
     from pathlib import Path
     import subprocess
-    import sys
     import time
     ROOT = Path(REPO_ROOT)
     OUT = workspace.directory(ROOT / 'output/anon_locomotion/low_speed_fix_20261117')

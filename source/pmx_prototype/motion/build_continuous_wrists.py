@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as R,Slerp
 from scipy.optimize import least_squares
-from retarget_100style import Retarget,read_bvh
+from source.pmx_prototype.motion.retarget_100style import Retarget,read_bvh
 ROOT=PROJECT_ROOT;OUT=ROOT/'output/anon_locomotion/continuous_wrists';OUT.mkdir(exist_ok=True,parents=True)
 base=np.load(ROOT/'output/anon_locomotion/release_v6_continuous/full_motion.npz')
 m=Retarget(ROOT/'output/anon_physical_v4/manifest.json');old_names=list(base['joint_names']);old_links=list(base['link_names']);mapping=[m.names.index(n) for n in old_names]

@@ -9,10 +9,16 @@ import subprocess
 import sys
 import time
 
+from ..ppo_defaults import (
+    DEFAULT_ACCEPTANCE_INTERVAL, DEFAULT_TRAIN_ENVS, DEFAULT_ROLLOUT_STEPS, REFERENCE_MINI_BATCHES,
+    default_mini_batches,
+)
+
 SOURCE = Path(__file__).resolve().parents[2]
 ROOT = SOURCE.parents[1]
 CONFIG = SOURCE / 'configs/training/unified'
 WORKERS = SOURCE / 'training/push_pipeline'
+TRAINING_DEFAULTS_SOURCE = SOURCE / 'training/ppo_defaults.py'
 DEFAULT_BASE = ROOT / ('logs/rsl_rl/anon_locomotion/'
                        'lab_direct_backward_start_continue_02409_to_10000_8192_20261124/scratch_010000.pt')
 LEVELS = (.075, .10, .15, .175, .20, .225, .25, .30, .35, .40, .525)
@@ -21,14 +27,7 @@ MEDIUM_FLOOR = 833
 COUNTS = 896
 STRONG_TARGET = 269
 WALK_RUN_COUNT = 38
-CURRICULUM = (
-    ('light', 'push_recovery_pilot.json', 200, 42),
-    ('directions', 'push_recovery_round3.json', 150, 44),
-    ('tracking_seed', 'push_recovery_round4.json', 51, 45),
-    ('tracking', 'push_recovery_tracking.json', 150, 47),
-)
-STRONG_PROFILE = 'push_recovery_corrective_steps.json'
-ADAPTER_PROFILE = 'push_recovery_frozen_adapter.json'
+LEGACY_ROLLOUT_STEPS = 48
 
 
 def read(path):
@@ -51,6 +50,21 @@ def checkpoint_inputs(checkpoint):
         checkpoint, checkpoint.with_name('env_config.json'), checkpoint.with_name('agent_config.json'))}
 
 
+def training_num_envs(requested, resume_root=None):
+    if requested is not None:
+        return requested
+    if resume_root is not None:
+        return read(resume_root / 'progress.json')['inputs_sha256']['num_envs']
+    return DEFAULT_TRAIN_ENVS
+
+
+def rollout_signature(resume_root=None):
+    if resume_root is None:
+        return {'rollout_steps': DEFAULT_ROLLOUT_STEPS}
+    recorded = read(resume_root / 'progress.json')['inputs_sha256']
+    return {'rollout_steps': recorded['rollout_steps']} if 'rollout_steps' in recorded else {}
+
+
 def inputs(baseline, *, record_video=True):
     config = read(baseline.with_name('env_config.json'))
     if (not config.get('unified_walk_run') or not config.get('continuous_commands')
@@ -61,16 +75,15 @@ def inputs(baseline, *, record_video=True):
 
     sources = [Path(config[key]) for key in ('asset', 'full_motion_path')]
     sources += [Path(path) for path in config['amp_expert_paths']]
-    profiles = [stage[1] for stage in CURRICULUM] + [STRONG_PROFILE, ADAPTER_PROFILE, 'lab_direct_eval.json']
-    sources += [CONFIG / name for name in profiles]
-    sources += [SOURCE/'train_anon_locomotion.py', *sorted(WORKERS.glob('*.py'))]
+    sources.append(CONFIG/'lab_direct_eval.json')
+    sources += [SOURCE/'train_anon_locomotion.py', TRAINING_DEFAULTS_SOURCE, *sorted(WORKERS.glob('*.py'))]
     sources += [SOURCE/'module_locations.json', SOURCE/'diagnostics/evaluate_unified_walk_run.py']
     sources += [SOURCE/'training'/name for name in ('anon_environment.py', 'anon_lab_direct_env.py',
                 'anon_imitation_env.py', 'anon_push_recovery.py', 'anon_recovery_actor.py', 'retention_anchor.py')]
     if record_video:
         from runtime.anon_crowd_recording import find_ffmpeg
 
-        for path in (ROOT/'output/pmx_prototype/character.usdc', ROOT/'media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'):
+        for path in (ROOT/'output/pmx_prototype/character.usdc', ROOT/'media/anon/Anon Chihaya.pmx'):
             if not path.is_file():
                 raise FileNotFoundError(f'Missing recording asset: {path}')
             sources.append(path)
@@ -110,6 +123,10 @@ class Campaign:
             self.progress = dict(inputs_sha256=signature, stages={}, current=None)
             write(self.journal, self.progress)
 
+    @property
+    def rollout_steps(self):
+        return self.progress['inputs_sha256'].get('rollout_steps', LEGACY_ROLLOUT_STEPS)
+
     def stage(self, name, action):
         if name in self.progress['stages']:
             return self.root / self.progress['stages'][name]['directory']
@@ -129,17 +146,76 @@ class Campaign:
         return attempt
 
 
-def matches_source_migration(recorded, signature):
-    """Permit only the exact source changes that retired the standalone course."""
-    migration = read(WORKERS/'resume_source_migration.json')
-    before = {str((SOURCE / path).resolve()): sha256 for path, sha256 in migration['before'].items()}
-    after = {str((SOURCE / path).resolve()): sha256 for path, sha256 in migration['after'].items()}
+def migrate_signature(recorded, before, after):
     if any(recorded.get(path) != sha256 for path, sha256 in before.items()):
-        return False
+        return None
     if (after.keys() - before.keys()) & recorded.keys():
-        return False
-    expected = {path: sha256 for path, sha256 in recorded.items() if path not in before}
-    return (expected | after) == signature
+        return None
+    return {path: sha256 for path, sha256 in recorded.items() if path not in before} | after
+
+
+def matches_source_migration(recorded, signature):
+    """Accept the recorded source migrations while checking every other input."""
+    migration = read(WORKERS/'resume_source_migration.json')
+
+    def source_hashes(change, phase):
+        return {str((SOURCE / path).resolve()): sha256 for path, sha256 in change[phase].items()}
+
+    def migrate_entry_sources(previous, change):
+        # Each pipeline signs its own entry point and the shared trainer.
+        before = {path: sha for path, sha in source_hashes(change, 'before').items() if path in signature}
+        after = {path: sha for path, sha in source_hashes(change, 'after').items() if path in signature}
+        return migrate_signature(previous, before, after) if before else None
+
+    def matches_rollout_defaults(previous):
+        return previous == signature or (
+            'rollout_steps' not in previous
+            and migrate_entry_sources(previous, migration['rollout_24']) == signature
+        )
+
+    def matches_training_defaults(previous):
+        if matches_rollout_defaults(previous):
+            return True
+        environments = previous.get('plan', previous).get('num_envs')
+        if (not isinstance(environments, int) or environments < 1
+                or default_mini_batches(environments, LEGACY_ROLLOUT_STEPS) != REFERENCE_MINI_BATCHES):
+            return False
+        updated = migrate_entry_sources(previous, migration['training_defaults'])
+        return updated is not None and matches_rollout_defaults(updated)
+
+    def matches(previous):
+        if previous is None:
+            return False
+        if matches_training_defaults(previous):
+            return True
+        if (previous.get('course') != 'mixed4'
+                or 'prefix_num_envs' not in previous or previous['prefix_num_envs'] != previous.get('num_envs')):
+            return False
+        standalone = migration['mixed4_standalone']
+        legacy = {path: value for path, value in previous.items() if path != 'prefix_num_envs'}
+        updated = migrate_signature(legacy, source_hashes(standalone, 'before'),
+                                    source_hashes(standalone, 'after'))
+        return updated is not None and matches_training_defaults(updated)
+
+    cleaned = migrate_signature(recorded, source_hashes(migration, 'before'), source_hashes(migration, 'after'))
+    rename = migration['anon_media_rename']
+    before = source_hashes(rename, 'before')
+    after = source_hashes(rename, 'after')
+    old_pmx = str(ROOT / rename['old_pmx'])
+    new_pmx = str((ROOT / rename['new_pmx']).resolve())
+    for previous in (recorded, cleaned):
+        if matches(previous):
+            return True
+        if previous is None:
+            continue
+        if old_pmx in previous:
+            pmx_sha = previous[old_pmx]
+            renamed = migrate_signature(previous, before | {old_pmx: pmx_sha}, after | {new_pmx: pmx_sha})
+        else:
+            renamed = migrate_signature(previous, before, after)
+        if matches(renamed):
+            return True
+    return False
 
 
 def run(folder, log_name, program, *arguments):
@@ -169,7 +245,8 @@ def train(campaign, name, source, profile, iterations, seed, num_envs, *, freeze
         before = checkpoint_inputs(source)
         run(work, 'train', SOURCE/'train_anon_locomotion.py', '--mode', 'train',
             '--checkpoint', source, '--config-override', CONFIG/profile, '--run-dir', work/'train',
-            '--num-envs', num_envs, '--iterations', iterations, '--seed', seed,
+            '--num-envs', num_envs, '--num-steps-per-env', campaign.rollout_steps,
+            '--iterations', iterations, '--seed', seed,
             '--headless', '--no-acceptance-video')
         import torch
         result = work/'train/policy_final.pt'
@@ -265,7 +342,7 @@ def validate_candidate(campaign, name, policy, *, baseline=False):
 
 def make_video(work, base, candidate, accepted, *,
                base_label='原始走跑 · 无抗扰续训', candidate_label=None,
-               levels=LEVELS, shot_selector=None):
+               levels=LEVELS, shot_selector=None, measurement_options=()):
     from shots import shot_plan
     from trials import read_batch
     batches = [Path(record['directory'])/'fixed' for record in (base, candidate)]
@@ -275,7 +352,7 @@ def make_video(work, base, candidate, accepted, *,
     write(work/'video_plan.json', dict(chosen=candidate['checkpoint'], clean_passed=accepted, shots=clips,
         base_label=base_label, candidate_label=candidate_label))
     for lane, model, reference in zip(('base', 'trained'), (base, candidate), batches, strict=True):
-        measure(work, lane, model['checkpoint'], levels=levels, options=('--match-reference', reference,
+        measure(work, lane, model['checkpoint'], levels=levels, options=(*measurement_options,'--match-reference', reference,
                 '--trial-ids', *(clip['trial_id'] for clip in clips)))
     run(work, 'bake', WORKERS/'prepare_and_bake.py', '--work-dir', work)
     # Keep already verified physics and bake when the headless viewport needs a second initialization.

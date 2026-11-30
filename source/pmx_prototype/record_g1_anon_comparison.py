@@ -11,7 +11,6 @@ from pathlib import Path
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import hashlib
@@ -23,39 +22,17 @@ if str(ROOT) not in sys.path:
 if str(PMX_DIR) not in sys.path:
     sys.path.insert(0, str(PMX_DIR))
 
-from source.pmx_prototype.appearance_defaults import (
+from source.pmx_prototype.runtime.appearance_defaults import (
     DEFAULT_LOOK,
     LOOK_CHOICES,
     resolve_appearance_args,
 )
-from source.pmx_prototype.secondary_profiles import (
+from source.pmx_prototype.runtime.secondary_profiles import (
     DEFAULT_SECONDARY_PROFILE,
     DEFAULT_SECONDARY_QUALITY,
 )
 from source_layout import config_path
-
-
-def find_ffmpeg(explicit: str | None) -> str:
-    if explicit:
-        path = Path(explicit).resolve()
-        if not path.is_file():
-            raise FileNotFoundError(path)
-        return str(path)
-    found = shutil.which("ffmpeg")
-    if found:
-        return found
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError, FileNotFoundError):
-        pass
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        candidates = sorted((Path(appdata) / "Python").glob(
-            "Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe"))
-        if candidates:
-            return str(candidates[-1])
-    raise RuntimeError("FFmpeg is required; install imageio-ffmpeg or pass --ffmpeg PATH")
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -65,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pmx-usd", type=Path, required=True,
                         help="PMX body animation baked from the same source dance")
     parser.add_argument("--pmx", type=Path,
-                        default=ROOT / "media/千早爱音_by_小麦弥望/Anon Chihaya.pmx")
+                        default=ROOT / "media/anon/Anon Chihaya.pmx")
     parser.add_argument("--audio", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ffmpeg")
@@ -135,8 +112,9 @@ from scipy.spatial.transform import Rotation
 from isaacsim.core.utils.viewports import set_camera_view
 from omni.kit.viewport.utility import get_active_viewport
 from source.train_workflow.utils.motion.self_collision import G1CollisionModel, Joint, _quat_matrix
+from source.train_workflow.utils.format.hdf5 import read_joint_channels, read_root_deltas, world_root_rotation
 from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
-from physx_secondary import BodyMotion, PhysxSecondary
+from source.pmx_prototype.runtime.physx_secondary import BodyMotion, PhysxSecondary
 
 
 physics = encoder = log = None
@@ -144,14 +122,11 @@ exit_code = 1
 temporary = args.output.with_name(args.output.stem + ".partial.mp4")
 try:
     with h5py.File(args.g1_h5, "r") as stream:
-        names = list(stream["joint_names"].asstr()[:])
-        joint_positions = (stream["joint_pos_delta"][:] +
-                           stream.attrs["record_baseline_joint_pos"])
-        root_positions = (stream["root_pos_delta"][:] +
-                          stream.attrs["record_root_anchor_pos"])
-        root_delta = stream["root_quat_delta_wxyz"][:]
+        names, delta, fps = read_joint_channels(stream)
+        joint_positions = delta + stream.attrs["record_baseline_joint_pos"]
+        root_pos_delta, root_delta = read_root_deltas(stream)
+        root_positions = root_pos_delta + stream.attrs["record_root_anchor_pos"]
         root_anchor = stream.attrs["record_root_anchor_quat_wxyz"]
-        fps = float(stream.attrs["fps"])
         retarget_mode = str(stream.attrs.get("retarget_mode", "unknown"))
         upper_method = str(stream.attrs.get("upper_body_retarget_method", ""))
         lower_method = str(stream.attrs.get("lower_body_retarget_method", ""))
@@ -206,10 +181,7 @@ try:
     rotations, positions = g1_model.fk(torch.tensor(joint_positions, dtype=torch.float32))
     rotations = {name: value.numpy() for name, value in rotations.items()}
     positions = {name: value.numpy() for name, value in positions.items()}
-    root_rotation = (
-        Rotation.from_quat(root_delta[:, [1, 2, 3, 0]]) *
-        Rotation.from_quat(root_anchor[[1, 2, 3, 0]])
-    ).as_matrix()
+    root_rotation = world_root_rotation(root_delta, root_anchor).as_matrix()
     align = Rotation.from_euler("z", 180, degrees=True).as_matrix()
     g1_offset = np.array([-args.separation / 2, 0., 0.])
     anon_offset = np.array([args.separation / 2, 0., 0.])
@@ -324,7 +296,7 @@ try:
 
     p, q, _, _ = motion.pose(0)
     publish_anon(p, q)
-    from character_appearance import DefaultCharacterLook, apply_bright_character_look
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook, apply_bright_character_look
     bangs_shadow = None
     if args.look == DEFAULT_LOOK:
         appearance = DefaultCharacterLook(

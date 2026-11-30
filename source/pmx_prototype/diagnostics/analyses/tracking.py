@@ -11,7 +11,6 @@ def build_diagnose_tracking_margin(workspace, legacy_argv=None):
     import os
     from pathlib import Path
     import subprocess
-    import sys
     import time
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'
@@ -24,9 +23,8 @@ def build_diagnose_tracking_margin(workspace, legacy_argv=None):
 
     def main():
         started = time.perf_counter()
-        sys.path.insert(0, str(SOURCE))
         import source_layout
-        from evaluate_unified_walk_run import suite
+        from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import suite
         models = read(OUT / 'models.json')
         rows = []
         write(OUT / 'repeat_config.json', dict(unified_record_controller=True))
@@ -63,7 +61,6 @@ def build_repeat_reverse_turn(workspace, legacy_argv=None):
     import os
     from pathlib import Path
     import subprocess
-    import sys
     import time
     ROOT = Path(REPO_ROOT)
     SOURCE = Path(REPO_ROOT) / 'source/pmx_prototype'

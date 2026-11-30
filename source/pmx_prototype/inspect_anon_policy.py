@@ -9,8 +9,8 @@ import runpy
 import sys
 
 ROOT=PROJECT_ROOT
-from anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT, PRESETS
-from secondary_profiles import SKIRT_EDGE_STRIDES,SECONDARY_MODES
+from source.pmx_prototype.training.anon_policy_catalog import DEFAULT_INSPECTOR_CHECKPOINT, PRESETS
+from source.pmx_prototype.runtime.secondary_profiles import SKIRT_EDGE_STRIDES,SECONDARY_MODES
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--characters',type=int,choices=range(1,9),default=1,
@@ -62,7 +62,7 @@ def main():
         if a.interpolate_60 and a.render_fps==30:p.error('--interpolate-60 requires a 60 FPS display')
         if a.record_video and (a.render_fps==60 or a.interpolate_60):
             p.error('60 FPS interpolation is for live preview; recording remains 30 FPS')
-        from anon_crowd_viewer import run
+        from source.pmx_prototype.runtime.anon_crowd_viewer import run
         arguments=['--characters',str(a.characters),'--checkpoint',str(checkpoint),
                   '--controlled-character',str(a.controlled_character),'--body-device',a.body_device,
                   '--physics-threads',str(a.physics_threads if a.physics_threads is not None else 4),

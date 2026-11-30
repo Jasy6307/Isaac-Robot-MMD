@@ -4,7 +4,6 @@ import argparse
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +13,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_layout import PROJECT_ROOT
-from diagnostics.replay_anon_secondary import sha256
+from source.pmx_prototype.ffmpeg_path import find_ffmpeg
+from source.pmx_prototype.diagnostics.replay_anon_secondary import sha256
 sys.path.insert(0, str(PROJECT_ROOT))
 
 
@@ -54,7 +54,7 @@ def record(app, lanes, output, ffmpeg):
     from PIL import Image, ImageDraw, ImageFont
     from pxr import Gf, UsdGeom, UsdLux, UsdSkel, Vt
     from scipy.spatial.transform import Rotation
-    from character_appearance import DefaultCharacterLook
+    from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     from source.train_workflow.utils.media.viewport_avi_recorder import _capture_viewport_rgb
 
     a, b = lanes
@@ -179,10 +179,7 @@ def main():
         raise FileExistsError(args.video)
     started = perf_counter()
     lanes = [load_lane(path) for path in (args.baseline, args.candidate)]
-    ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:
-        ffmpeg = str(next((Path.home() / 'AppData/Roaming/Python').glob(
-            'Python*/site-packages/imageio_ffmpeg/binaries/ffmpeg*.exe')))
+    ffmpeg = find_ffmpeg()
     from isaacsim import SimulationApp
     app = SimulationApp({'headless': True, 'width': WIDTH, 'height': HEIGHT, 'renderer': 'RaytracedLighting',
                          'anti_aliasing': 1, 'extra_args': ['--/app/asyncRendering=false']})

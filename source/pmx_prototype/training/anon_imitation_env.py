@@ -46,7 +46,10 @@ class AnonImitationEnv(AnonLocomotionEnv):
             config.setdefault('unified_idle_head_acceptance',protocol in RESPONSE_STEADY_PROTOCOLS)
             if not evaluation and protocol==CURRENT_PROTOCOL:
                 config.setdefault('unified_backward_diagonal_speed_cap',.859)
-            config['unified_contact_offsets']=prepare(self.motion)
+            config['unified_contact_offsets'] = prepare(
+                self.motion,
+                right_walk_phase_advance_cycles=config.get('unified_right_walk_phase_advance_cycles', 0.),
+            )
         if config.get('continuous_phase_alignment'):
             from continuous_motion_reference import align_contacts
             config['contact_phase_offsets']=align_contacts(self.motion)

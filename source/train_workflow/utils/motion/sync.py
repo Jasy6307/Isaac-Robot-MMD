@@ -16,6 +16,7 @@ from source.train_workflow.scripts.vmd_2_csv import read_motion_and_export
 from source.train_workflow.utils.format.csv_loader import FootIkConfig
 from source.train_workflow.utils.format.hdf5 import (
     compile_csv_motion_to_hdf5_motion,
+    world_root_rotation,
     write_hdf5_motion,
 )
 
@@ -166,29 +167,23 @@ def compile_dance_csv_to_h5(
         foot_ik_cfg=foot_ik_cfg,
     )
     reports = {}
+    attributes = {'retarget_mode': retarget_mode}
     if retarget_mode == 'new':
-        import ast
         import json
         from pathlib import Path
         import numpy as np
-        from scipy.spatial.transform import Rotation
-        from source.train_workflow.utils.motion.self_collision import playback_baseline
+        from source.train_workflow.utils.playback.baseline import G1_TPOSE_ROOT_POS, G1_TPOSE_ROOT_QUAT_XYZW, playback_baseline
         from source.train_workflow.utils.retarget.source_animation import prepare_source_animation, ROOT
         from source.train_workflow.utils.retarget.upper_body_export import solve_upper_body_arrays
         from source.train_workflow.utils.retarget.lower_body_ik import solve_lower_body_arrays
-        cfg = ROOT/'source/my_task/g1_replay_env_cfg.py'
-        baseline = playback_baseline(motion.joint_names,cfg)
-        tree = ast.parse(cfg.read_text(encoding='utf-8'))
-        call = next(node.value for node in tree.body if isinstance(node,ast.Assign)
-                    and any(isinstance(t,ast.Name) and t.id=='G1_TPOSE_INIT_STATE' for t in node.targets))
-        anchor = np.array(ast.literal_eval(next(k.value for k in call.keywords if k.arg=='pos')))
-        xyzw = np.array(ast.literal_eval(next(k.value for k in call.keywords if k.arg=='rot')))
+        baseline = playback_baseline(motion.joint_names)
+        anchor = np.array(G1_TPOSE_ROOT_POS)
+        anchor_quat = np.asarray(G1_TPOSE_ROOT_QUAT_XYZW)[[3, 0, 1, 2]]
         source = prepare_source_animation(csv_path,leg_mode=source_leg_mode)
         robot = ROOT/'assets/g1_29dof_o6_hand_V3.usd'
         motion.joint_pos_delta,reports['upper_body'] = solve_upper_body_arrays(
             motion.joint_pos_delta,motion.joint_names,baseline,motion.fps,source,robot)
-        root_q = (Rotation.from_quat(motion.root_quat_delta_wxyz[:,[1,2,3,0]])*
-                  Rotation.from_quat(xyzw)).as_quat()[:,[3,0,1,2]]
+        root_q = world_root_rotation(motion.root_quat_delta_wxyz, anchor_quat).as_quat()[:, [3, 0, 1, 2]]
         motion.joint_pos_delta,reports['lower_body'] = solve_lower_body_arrays(
             motion.joint_pos_delta,motion.joint_names,baseline,motion.fps,source,robot,
             motion.root_pos_delta+anchor,root_q)
@@ -196,23 +191,20 @@ def compile_dance_csv_to_h5(
         absolute,joint_report=constrain_joint_positions(
             motion.joint_pos_delta+baseline,motion.joint_names,motion.fps,robot)
         motion.joint_pos_delta=(absolute-baseline).astype(np.float32)
-    write_hdf5_motion(h5_path, motion)
-    import h5py
-    with h5py.File(h5_path,'r+') as stream:
-        stream.attrs['retarget_mode'] = retarget_mode
-        if retarget_mode == 'new':
-            stream.attrs['all_joint_constraints_validated']=joint_report['after']['passed']
-            stream.attrs['mimic_constraints_validated']=True
-            Path(h5_path).with_suffix('.joint_limits.json').write_text(json.dumps(joint_report,indent=2),encoding='utf-8')
-            stream.attrs['source_leg_mode'] = source_leg_mode
-            stream.attrs['record_baseline_joint_pos'] = baseline
-            stream.attrs['record_root_anchor_pos'] = anchor
-            stream.attrs['record_root_anchor_quat_wxyz'] = xyzw[[3,0,1,2]]
-            for limb,report in reports.items():
-                stream.attrs[limb+'_retarget_method'] = report['method']
-                stream.attrs[limb+'_source_animation'] = str(source)
-                stream.attrs[limb+'_export_mode'] = 'direct-in-memory'
-                Path(h5_path).with_suffix('.'+limb+'.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+        attributes.update(
+            all_joint_constraints_validated=joint_report['after']['passed'], mimic_constraints_validated=True,
+            source_leg_mode=source_leg_mode, record_baseline_joint_pos=baseline, record_root_anchor_pos=anchor,
+            record_root_anchor_quat_wxyz=anchor_quat,
+        )
+        for limb, report in reports.items():
+            attributes[limb+'_retarget_method'] = report['method']
+            attributes[limb+'_source_animation'] = str(source)
+            attributes[limb+'_export_mode'] = 'direct-in-memory'
+    write_hdf5_motion(h5_path, motion, attributes=attributes)
+    if retarget_mode == 'new':
+        Path(h5_path).with_suffix('.joint_limits.json').write_text(json.dumps(joint_report,indent=2),encoding='utf-8')
+        for limb, report in reports.items():
+            Path(h5_path).with_suffix('.'+limb+'.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
 
 def sync_dance_assets_from_vmd(

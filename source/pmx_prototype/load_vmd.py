@@ -21,20 +21,39 @@ import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 from pxr import Gf, Usd, UsdGeom, UsdSkel, Vt
 
-from convert_pmx import Reader, read_pmx
+from source.pmx_prototype.convert_pmx import Reader, read_pmx
 
 
 def name_key(name):
     return unicodedata.normalize('NFKC', name)
 
 
-def read_motion(path):
+def _open_vmd(path):
     path = resolve_dance_asset(path)
     r = Reader(path.read_bytes())
     header = r.take(30)
     if not header.startswith(b'Vocaloid Motion Data 0002'):
         raise ValueError('Expected VMD 0002 header')
     model_name = r.take(20).split(b'\0')[0].decode('cp932', errors='replace')
+    return r, model_name
+
+
+def read_morph_tracks(path):
+    """Read frame numbers and weights for VMD's separate morph channels."""
+    r, _ = _open_vmd(path)
+    r.take(r.count() * 111)  # Fixed-size VMD bone records.
+    tracks = defaultdict(dict)
+    for _ in range(r.count()):
+        name = r.take(15).split(b'\0')[0].decode('cp932', errors='ignore')
+        frame, weight = r.unpack('If')
+        if not np.isfinite(weight):
+            raise ValueError(f'Nonfinite VMD morph weight for {name!r} at frame {frame}')
+        tracks[name_key(name)][frame] = weight
+    return tracks
+
+
+def read_motion(path):
+    r, model_name = _open_vmd(path)
     tracks = defaultdict(dict)
     for _ in range(r.count()):
         # VMD's 15-byte field can truncate the final Shift-JIS character.
@@ -249,7 +268,7 @@ def bake(pmx, vmd, asset, output, leg_mode='ik', translation_scale=1.0, stance_r
     errors = solve_ik()
     clearance_report = None
     if leg_clearance:
-        from leg_clearance import fit_leg_proxies, proxy_gaps, smooth_upper_envelope
+        from source.pmx_prototype.runtime.leg_clearance import fit_leg_proxies, proxy_gaps, smooth_upper_envelope
         proxies = fit_leg_proxies(model)
         controller_ids = [i for i,b in enumerate(bones) if name_key(b['name']) in ('左足IK','右足IK')]
         if leg_mode != 'ik' or len(controller_ids) != 2:
@@ -366,7 +385,7 @@ def bake(pmx, vmd, asset, output, leg_mode='ik', translation_scale=1.0, stance_r
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pmx', type=Path, default=Path('media/千早爱音_by_小麦弥望/Anon Chihaya.pmx'))
+    parser.add_argument('--pmx', type=Path, default=Path('media/anon/Anon Chihaya.pmx'))
     parser.add_argument('--vmd', type=Path, default=Path('media/dance/ji_le_jing_tu/ji_le_jing_tu.vmd'))
     parser.add_argument('--asset', type=Path, default=Path('output/pmx_prototype/character.usdc'))
     parser.add_argument('--output', type=Path, default=Path('output/pmx_prototype/ji_le_jing_tu.usdc'))

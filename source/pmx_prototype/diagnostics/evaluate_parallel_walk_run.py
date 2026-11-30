@@ -51,7 +51,7 @@ def plan(cases, dt, *, diagnostic=False):
     if len(cases) != ends[-1] or any(cases[end - 1][0] not in ('stop', 'stop_after_walk') for end in ends[:-1]):
         raise ValueError('The parallel acceptance schedule or its stop boundaries have changed')
     sequences = []
-    from evaluate_unified_walk_run import command
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import command
 
     first = 0
     for index, end in enumerate(ends):
@@ -119,11 +119,11 @@ def track(env, infer, sequences):
 def score_group(env, trace, sequence, lane, metrics, foot_com):
     """Feed one articulation's metrics to the formal response and steady-state scorer."""
     import torch
-    from anon_locomotion_env import quat_rotate_inverse
-    from evaluate_unified_walk_run import linear_tracking_error, yaw_tracking_error
-    from locomotion_acceptance import STATIONARY_SEGMENTS, quality_passed, score_segment
-    from command_plan import limit_yaw_command
-    from unified_walk_run_reference import heading_velocity
+    from source.pmx_prototype.training.anon_locomotion_env import quat_rotate_inverse
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import linear_tracking_error, yaw_tracking_error
+    from source.pmx_prototype.training.locomotion_acceptance import STATIONARY_SEGMENTS, quality_passed, score_segment
+    from source.pmx_prototype.training.command_plan import limit_yaw_command
+    from source.pmx_prototype.motion.unified_walk_run_reference import heading_velocity
 
     limit = len(sequence.requested)
     d = {key: value[:limit, lane] for key, value in trace.items() if not key.startswith('initial_')}
@@ -214,8 +214,8 @@ def score_group(env, trace, sequence, lane, metrics, foot_com):
 
 def evaluate(env, runner, output, checkpoint):
     import torch
-    from evaluate_unified_walk_run import full_gate_segments, full_suite_settings, suite
-    from locomotion_acceptance import CURRENT_PROTOCOL, add_light_acceptance, specification, summarize
+    from source.pmx_prototype.diagnostics.evaluate_unified_walk_run import full_gate_segments, full_suite_settings, suite
+    from source.pmx_prototype.training.locomotion_acceptance import CURRENT_PROTOCOL, add_light_acceptance, specification, summarize
 
     started = perf_counter()
     cfg = env.cfg

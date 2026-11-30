@@ -14,6 +14,7 @@ from anon_inspector_controls import InspectorCommands
 class CrowdInspectorTests(TestCase):
     def inspector(self):
         value=CrowdInspector.__new__(CrowdInspector)
+        value.push_viewport=None
         value.actor_count=4;value.selected_actor=0
         value.controls=InspectorCommands(dict(max_speed=1.2,max_yaw=.6))
         value.background_paused=False;value.playback_frames=None;value.history=['old']

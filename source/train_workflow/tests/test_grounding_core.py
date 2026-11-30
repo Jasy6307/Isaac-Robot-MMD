@@ -10,6 +10,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from source.train_workflow.utils.format.hdf5 import edit_hdf5_motion, load_hdf5_motion, world_root_rotation
 from source.train_workflow.utils.grounding.motion import read_motion, write_motion, continuous_quaternions
 from source.train_workflow.utils.grounding.ik import pelvis_rotations, source_contact_report, stance_root_feedback
 from source.train_workflow.utils.grounding.pipeline import require_same_reference, prepare
@@ -18,6 +19,7 @@ from source.train_workflow.utils.grounding.smoothing import height_bounds, sampl
 from source.train_workflow.utils.grounding.arms import temporal_scores
 from source.train_workflow.utils.grounding import dance_optimize
 from source.train_workflow.scripts.compare_dance_auto import Run
+from source.train_workflow.utils.playback.baseline import playback_baseline
 
 
 def fixture(path, count=12):
@@ -31,11 +33,23 @@ def fixture(path, count=12):
         f.create_dataset('joint_pos_delta', data=np.zeros((count, 2), np.float32))
         f.create_dataset('root_pos_delta', data=np.arange(count*3).reshape(count, 3)*.001)
         f.create_dataset('root_quat_delta_wxyz', data=np.tile([1., 0., 0., 0.], (count, 1)))
-        d = f.create_group('aux').create_dataset('signal', data=np.arange(count))
+        aux = f.create_group('aux')
+        aux.attrs['source'] = 'fixture'
+        aux.create_dataset('calibration', data=np.arange(3), compression='gzip')
+        d = aux.create_dataset('signal', data=np.arange(count))
         d.attrs['unit'] = 'frame'
 
 
 class GroundingCoreTests(unittest.TestCase):
+    def test_recorded_baseline_takes_precedence_over_tpose(self):
+        names = ['right_shoulder_roll_joint', 'left_elbow_joint', 'lh_ring_dip']
+        expected = np.array([-1.047, 1.5708, 0.0], dtype=np.float32)
+        np.testing.assert_array_equal(playback_baseline(names, attrs={}), expected)
+        recorded = np.array([.4, .1, .2], dtype=np.float64)
+        actual = playback_baseline(names, attrs={'record_baseline_joint_pos': recorded}, joint_pos={})
+        np.testing.assert_array_equal(actual, recorded)
+        self.assertEqual(actual.dtype, recorded.dtype)
+
     def test_noncommuting_pelvis_coordinate_identity(self):
         source = Rotation.from_euler('xyz', [[20, 35, 90], [80, 5, -40]], degrees=True).as_matrix()
         c = Rotation.from_euler('z', 90, degrees=True).as_matrix()
@@ -44,10 +58,15 @@ class GroundingCoreTests(unittest.TestCase):
         np.testing.assert_allclose(a@result@c@source.transpose(0, 2, 1), np.tile(np.eye(3), (2, 1, 1)), atol=1e-12)
 
     def test_quaternion_sign_continuity_across_half_turn(self):
-        rotations = Rotation.from_euler('z', np.array([[170.], [179.], [181.], [190.]]), degrees=True).as_matrix()
-        q = continuous_quaternions(rotations, [1, 0, 0, 0])
+        angles = np.array([[170.], [179.], [181.], [190.]])
+        delta = Rotation.from_euler('x', angles, degrees=True).as_matrix()
+        anchor = Rotation.from_euler('z', 67., degrees=True)
+        anchor_wxyz = anchor.as_quat()[[3, 0, 1, 2]]
+        rotations = delta @ anchor.as_matrix()
+        q = continuous_quaternions(rotations, anchor_wxyz)
         self.assertTrue(np.all((q[:-1]*q[1:]).sum(1) > 0))
-        np.testing.assert_allclose(Rotation.from_quat(q[:, [1, 2, 3, 0]]).as_matrix(), rotations, atol=1e-12)
+        np.testing.assert_allclose(Rotation.from_quat(q[:, [1, 2, 3, 0]]).as_matrix(), delta, atol=1e-12)
+        np.testing.assert_allclose(world_root_rotation(q, anchor_wxyz).as_matrix(), rotations, atol=1e-12)
 
     def test_h5_copy_clips_aux_and_preserves_root_and_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -62,12 +81,47 @@ class GroundingCoreTests(unittest.TestCase):
                     np.testing.assert_array_equal(f[key][:9], g[key][:])
                 np.testing.assert_array_equal(g['aux/signal'][:], np.arange(9))
                 self.assertEqual(g['aux/signal'].attrs['unit'], 'frame')
+                np.testing.assert_array_equal(g['aux/calibration'][:], f['aux/calibration'][:])
+                self.assertEqual(g['aux/calibration'].compression, 'gzip')
+                self.assertEqual(g['aux'].attrs['source'], 'fixture')
                 self.assertNotIn('without_collision_validated', g.attrs)
             with self.assertRaises((FileExistsError, OSError)):
                 write_motion(ref, output, ref.delta)
             with h5py.File(output, 'r+') as f:
                 f['root_pos_delta'][0, 2] += .01
             self.assertFalse(require_same_reference(ref, read_motion(output)))
+
+    def test_h5_publication_cleans_failed_edits_and_refuses_a_racing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, output = Path(directory)/'source.h5', Path(directory)/'output.h5'
+            fixture(source)
+            original = source.read_bytes()
+            with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                with edit_hdf5_motion(source, output) as staged:
+                    staged['joint_pos_delta'][:] = 1.
+                    self.assertFalse(output.exists())
+                    raise RuntimeError('interrupted')
+            self.assertFalse(output.exists())
+            with self.assertRaises(FileExistsError):
+                with edit_hdf5_motion(source, output) as staged:
+                    staged['joint_pos_delta'][:] = 2.
+                    output.write_bytes(b'other writer')
+            self.assertEqual(output.read_bytes(), b'other writer')
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual(set(Path(directory).iterdir()), {source, output})
+
+    def test_legacy_playback_h5_defaults_without_debug_or_fps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)/'legacy.h5'
+            fixture(source)
+            with h5py.File(source, 'r+') as stream:
+                stream.attrs['schema_version'] = 'g1_mmd_motion_v1'
+                del stream.attrs['fps']
+                stream.create_dataset('frames', data=np.arange(12))
+                stream.create_dataset('root_valid', data=np.ones(12, dtype=bool))
+            motion = load_hdf5_motion(str(source))
+            self.assertEqual((motion.fps, motion.root_rot_bone), (30., [''] * len(motion.frames)))
+            np.testing.assert_array_equal(motion.root_rpy_deg, np.zeros((12, 3)))
 
     def test_contact_and_flight_cannot_be_excused(self):
         desired = np.array([[0., 0.], [.04, .05]])

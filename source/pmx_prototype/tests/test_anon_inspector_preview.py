@@ -66,11 +66,14 @@ class InspectorPreviewTests(unittest.TestCase):
 
     def test_without_arguments_loads_the_inspector_default(self):
         with TemporaryDirectory() as directory:
-            checkpoint = Path(directory) / 'scratch_010000.pt'
+            checkpoint = Path(directory) / 'default.pt'
             checkpoint.touch()
             with patch('anon_policy_catalog.DEFAULT_INSPECTOR_CHECKPOINT', checkpoint):
-                arguments = self.launch_args(default_checkpoint=True)
-            self.assertEqual(Path(arguments[arguments.index('--checkpoint') + 1]), checkpoint.resolve())
+                for count in (1, 4):
+                    with self.subTest(characters=count):
+                        options = () if count == 1 else ('--characters', '4')
+                        arguments = self.launch_args(*options, default_checkpoint=True)
+                        self.assertEqual(Path(arguments[arguments.index('--checkpoint') + 1]), checkpoint.resolve())
 
     def test_single_character_keeps_original_player_and_defaults(self):
         for options in ((),('--characters','1')):
@@ -235,6 +238,7 @@ class InspectorPreviewTests(unittest.TestCase):
 
     def inspector_with_controls(self):
         inspector = PolicyInspector.__new__(PolicyInspector)
+        inspector.push_viewport = None
         inspector.ui = SimpleNamespace(Pixel=lambda value: value)
         inspector.controls = InspectorCommands(FULL_ACCEPTANCE_CONFIG)
         inspector.policy_config = FULL_ACCEPTANCE_CONFIG
@@ -388,6 +392,7 @@ class InspectorPreviewTests(unittest.TestCase):
 
     def test_render_activity_does_not_mask_a_stalled_solver(self):
         inspector = PolicyInspector.__new__(PolicyInspector)
+        inspector.push_viewport = None
         inspector.solved_times = deque([1.2, 1.3, 1.4])
         inspector.render_times = deque([1.2, 1.3, 1.4, 2.0, 2.1])
         inspector.render_frames = 5

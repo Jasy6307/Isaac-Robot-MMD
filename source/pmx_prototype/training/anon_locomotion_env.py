@@ -17,9 +17,9 @@ from pathlib import Path
 import numpy as np
 import torch
 from tensordict import TensorDict
-from natural_walk_reference import UPPER_NAMES, upper_reference, cadence
-from anon_config_compat import clean_legacy_config
-from reference_asset_builder import resolve_body_asset
+from source.pmx_prototype.motion.natural_walk_reference import UPPER_NAMES, upper_reference, cadence
+from source.pmx_prototype.training.anon_config_compat import clean_legacy_config
+from source.pmx_prototype.training.reference_asset_builder import resolve_body_asset
 
 ROOT = PROJECT_ROOT
 
@@ -62,7 +62,7 @@ class AnonLocomotionEnv:
         self.upper_ids = torch.tensor([self.names.index(n) for n in UPPER_NAMES], device=self.device) if self.full_body else None
         self.mocap = None
         if self.cfg.get('mocap_library'):
-            from mocap_walk_reference import MocapReference
+            from source.pmx_prototype.motion.mocap_walk_reference import MocapReference
             self.mocap = MocapReference(self.cfg['mocap_library'], self.device)
         self.foot_ids = [self.links.index(s+'_ankle_roll') for s in ('left', 'right')]
         self.pelvis_id = self.links.index('pelvis')
@@ -238,7 +238,7 @@ class AnonLocomotionEnv:
         self.gravity = quat_rotate_inverse(quat, gravity)
         self.logical_vel = torch.stack([-self.vel_b[:, 1], self.vel_b[:, 0], self.root_vel[:, 5]], dim=-1)
         if self.cfg.get('unified_walk_run') and self.cfg.get('unified_command_frame_metrics'):
-            from unified_walk_run_reference import heading_velocity
+            from source.pmx_prototype.motion.unified_walk_run_reference import heading_velocity
             # Telemetry only: actor observations still use vel_b/omega_b above.
             self.logical_vel[:,:2]=heading_velocity(self.root_vel[:,:3],self.reference_heading)
 

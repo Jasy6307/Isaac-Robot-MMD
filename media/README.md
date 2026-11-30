@@ -7,6 +7,7 @@
 ```text
 media/
 ├── README.md          ← 本说明（会进仓库）
+├── anon/              ← 爱音模型 Anon Chihaya.pmx 及其贴图
 ├── dance/             ← 舞蹈：VMD / CSV / H5 / WAV
 └── pose/              ← Pose 循环用 CSV（可选）
 ```
