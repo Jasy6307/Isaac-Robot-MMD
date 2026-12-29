@@ -313,6 +313,74 @@ def record_review_video(run, args, vmd, source, baseline, final, count):
     run.data.update(video_state='complete', pmx_cache=str(cache), full_video_decode=True, audio_decoded=audio is not None)
 
 
+def balance_prepared(run, final, source, desired, soles, device, workers, checkpoint=None, seeds=()):
+    """Balance the actual smoothed reference, preserving its audited fallback."""
+    import numpy as np
+    from source.train_workflow.utils.grounding.arms import ArmRefinement
+    from source.train_workflow.utils.grounding.balance import run_balance
+    from source.train_workflow.utils.grounding.dance_optimize import audit_mesh, _arm_quality, _hard_checks
+    from source.train_workflow.utils.grounding.motion import read_motion, sha256, write_motion
+    from source.train_workflow.utils.grounding.pipeline import require_same_reference
+    from source.train_workflow.utils.grounding.smoothing import GroundProblem
+
+    run.phase('dynamic_balance')
+    directory = run.directory/'balance'
+    original = read_motion(final)
+    checker, candidate, evidence = run_balance(original, ROBOT, desired, directory, workers=workers,
+                                               body_proxy=ROBOT, device=device)
+    run.report('dynamic_balance', evidence)
+    check = evidence['after']
+    run.report('final_balance', check)
+    result = run.data['balance'] = dict(candidate=str(candidate.path), applied=False,
+                                        dynamics_passed=check['passed'], measured_contact=False)
+    if not check['geometry_passed']:
+        result['reason'] = 'geometry'
+        return final
+    run.phase('balance_validation')
+    mesh = audit_mesh(candidate, directory/'mesh', ROBOT)
+    run.report('balance_mesh', mesh)
+    if mesh['unexpected']:
+        result['reason'] = 'mesh'
+        return final
+    if checkpoint is not None:
+        from source.train_workflow.utils.grounding.support_replay import paired_replay
+        run.phase('balance_replay')
+        replay = paired_replay(run, checker, candidate, checkpoint, seeds)
+        run.report('balance_replay', replay)
+        result.update(measured_contact=any(e['windows'] for e in replay['episodes']),
+                      replay_passed=replay['passed'])
+        if not replay['passed']:
+            result['reason'] = 'replay'
+            return final
+    if not check['passed']:
+        result['reason'] = 'unresolved_dynamics'
+        return final
+    # The original arm certificate is tied to a different H5. Check the new
+    # root, encoded joint trajectories and wrist/hand motion before publishing.
+    problem = GroundProblem(candidate, ROBOT, device=device, sole_vertices=soles, desired=desired)
+    motion = _hard_checks(problem, candidate, desired)
+    quality = _arm_quality(ArmRefinement(problem, source, original.q).scores(candidate.q))
+    run.report('balance_motion', dict(motion=motion, temporal=quality))
+    if not motion['passed'] or quality['flagged_frames']:
+        result['reason'] = 'motion'
+        return final
+    if sha256(candidate.path) != check['sha256']:
+        raise RuntimeError('Balance candidate changed after validation')
+    path = directory/'arm_stabilized.h5'
+    write_motion(candidate, path, candidate.delta, attributes=dict(
+        collision_optimization_applied=True, without_collision_validated=True,
+        arm_motion_validated=True, body_collision_validated=True, staging_only=False,
+        training_h5_ready=True, balance_passed=True, validation_candidate_sha256=check['sha256']))
+    encoded = read_motion(path)
+    if not require_same_reference(candidate, encoded) or not np.array_equal(candidate.delta, encoded.delta):
+        raise RuntimeError('Balanced motion changed during export')
+    (run.reports/'arm_stabilized_validation.json').rename(run.reports/'pre_balance_arm_validation.json')
+    run.report('arm_stabilized_validation', dict(path=str(path), sha256=sha256(path), motion=motion,
+                                                mesh=mesh, temporal=quality))
+    result['applied'] = True
+    return path
+
+
 def execute(run, args, vmd):
     from source.train_workflow.utils.grounding.dance_optimize import optimize
     from source.train_workflow.utils.grounding.motion import sha256
@@ -331,8 +399,32 @@ def execute(run, args, vmd):
     source, csv, count, leg_mode = import_dance(run, vmd, args.seconds, args.leg_mode)
     run.phase('retarget')
     reference, desired, soles = retarget(run, csv, source, count, leg_mode)
-    baseline, final = optimize(run, reference, SourceSkeleton(source), desired, soles, ROBOT, device, args.retries)
-    baseline, final = publish_training_motion(run, reference, baseline, final, hashes)
+    original = reference
+    run.data['balance_mode'] = args.balance
+    if args.balance in ('audit', 'repair'):
+        from source.train_workflow.utils.grounding.balance import run_balance
+        run.phase('dynamic_balance')
+        checker, reference, evidence = run_balance(
+            original, ROBOT, desired, run.directory/'balance', repair=args.balance == 'repair',
+            workers=args.balance_workers)
+        run.report('dynamic_balance', evidence)
+        if args.balance == 'repair' and not evidence['after']['geometry_passed']:
+            raise RuntimeError('Balance candidate failed geometry checks. See balance/balance.json')
+    skeleton = SourceSkeleton(source)
+    baseline, final = optimize(run, reference, skeleton, desired, soles, ROBOT, device, args.retries)
+    if args.balance == 'auto':
+        final = balance_prepared(run, final, skeleton, desired, soles, device, args.balance_workers,
+                                 args.balance_checkpoint, args.balance_seeds)
+        if not run.data['balance']['applied']:
+            reason = run.data['balance']['reason']
+            print(f'[dance] Balance candidate withheld ({reason}). Keeping original validated H5.', flush=True)
+    elif args.balance != 'off':
+        from source.train_workflow.utils.grounding.motion import read_motion
+        check = checker.audit(read_motion(final), run.directory/'balance', 'final')
+        run.report('final_balance', check)
+        if args.balance == 'repair' and not check['passed']:
+            raise RuntimeError('Unresolved balance or contact windows. See reports/final_balance.json')
+    baseline, final = publish_training_motion(run, original, baseline, final, hashes)
     if not args.no_video:
         if device != 'cpu':
             import torch
@@ -355,10 +447,20 @@ def main(argv=None):
     parser.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='auto')
     parser.add_argument('--retries', type=int, default=3, help='Maximum retries per optimization stage')
     parser.add_argument('--no-video', action='store_true', help='Finish after publishing the validated training reference H5')
+    parser.add_argument('--balance', choices=('auto', 'off', 'audit', 'repair'), default='auto',
+                        help='Auto balances the finished motion and retains the validated original on rejection')
+    parser.add_argument('--balance-workers', type=int, default=5, help='Parallel balance windows')
+    parser.add_argument('--balance-checkpoint', type=Path, help='Optional matching policy for paired force checks')
+    parser.add_argument('--balance-seeds', type=int, nargs='+', default=[42, 43, 44])
     parser.add_argument('--width', type=int, default=2400)
     parser.add_argument('--height', type=int, default=1080)
     parser.add_argument('--accept-eula', action='store_true', help='Confirm acceptance of the installed Isaac Sim EULA')
     args = parser.parse_args(argv)
+    if args.balance_workers < 1:
+        parser.error('--balance-workers must be positive')
+    if args.balance_checkpoint and (args.balance != 'auto' or not args.balance_checkpoint.is_file()
+                                    or len(set(args.balance_seeds)) != len(args.balance_seeds)):
+        parser.error('--balance-checkpoint needs auto mode, an existing checkpoint and unique seeds')
     if not math.isfinite(args.seconds) or args.seconds < .3:
         parser.error('--seconds must be at least 0.3')
     if args.retries < 0:

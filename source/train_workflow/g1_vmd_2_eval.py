@@ -53,6 +53,8 @@ parser = argparse.ArgumentParser(description="Play a G1 dance tracking checkpoin
 parser.add_argument("--robot", choices=("g1plus", "g1"),
                     help="Dance body: G1+ O6 (default) or original G1 O6. Bundles use their embedded body.")
 parser.add_argument("--motion_h5", help="Use an explicit reference H5, as in training.")
+parser.add_argument("--full_neck_reference", action="store_true",
+                    help="Opt into the verified full-song Deep Blue Town neck reference for G1+.")
 parser.add_argument("--eval_motion_start", type=float, default=None,
                     help="Evaluate a 2.6s clip at this source time; default full motion.")
 parser.add_argument("--eval_motion_starts", type=float, nargs="+", default=None,
@@ -322,6 +324,8 @@ parser.add_argument(
 AppLauncher.add_app_launcher_args(parser)
 sim_compat.add_legacy_headless_arg(parser)
 args_cli = parser.parse_args()
+if args_cli.full_neck_reference and (args_cli.robot == "g1" or args_cli.deployment_bundle):
+    parser.error("--full_neck_reference requires a G1+ checkpoint with a motion H5")
 if args_cli.physics_hz is not None and (
     not math.isfinite(args_cli.physics_hz) or args_cli.physics_hz <= 0.0
 ):
@@ -1445,6 +1449,7 @@ def main() -> None:
             env_cfg.scene.robot, args_cli.pd_profile, o6_hands=True
         )
         configure_dance_body(env_cfg, args_cli.robot or "g1plus")
+        env_cfg.full_neck_reference = args_cli.full_neck_reference
         _apply_self_collision_override(env_cfg)
     if _DEPLOYMENT_BUNDLE is None:
         log_pd_profile_summary(args_cli.pd_profile, o6_hands=True)

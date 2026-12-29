@@ -136,8 +136,9 @@ def reset_to_motion_start(
     motion_start_choices: tuple | None = None,
     motion_start_probabilities: tuple | None = None,
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    reference_velocity_start: bool = False,
 ) -> None:
-    """Reset root + joints to the reference motion's first frame plus optional noise.
+    """Reset root and joints at the selected reference frame, with optional noise.
 
     When ``joint_noise_scale_by_expr`` is set, each joint's reset noise is
     ``joint_pos_noise * scale`` (e.g. arms/waist 0, legs 1.0).
@@ -148,7 +149,6 @@ def reset_to_motion_start(
     # Capture terminal reference time before this event changes motion starts.
     controller = getattr(env, "_auto_jump_controller", None)
     auto_reset = controller.reset(env_ids, motion_steps(env)[env_ids]) if controller is not None else None
-    reset_root_to_spawn(env, env_ids, asset_cfg=asset_cfg)
 
     buf = get_or_create_motion_buffer(env, h5_path, window_seconds, asset_name=asset_cfg.name)
     asset: Articulation = env.scene[asset_cfg.name]
@@ -239,47 +239,55 @@ def reset_to_motion_start(
         set_motion_start_steps(env, env_ids, start_steps)
         set_episode_target_steps(env, env_ids, target_steps)
 
-    if reset_root_to_motion_pose or reset_root_to_motion_quat:
-        root_pose = asset.data.root_state_w.torch[env_ids, :7].clone()
-        env_origin = _cloner_env_origins(env)[env_ids]
+    root_velocity = target_qd = None
+    if reference_velocity_start or (auto_reset is not None and controller.reference_velocity_start):
+        root_velocity, target_qd = buf.reference_velocities(start_steps)
 
-        if reset_root_to_motion_pose:
-            p_anchor = asset.data.default_root_state.torch[env_ids, 0:3]
-            p_delta = buf.root_pos_delta(start_steps).to(asset.device)
-            root_pose[:, 0:3] = p_anchor + env_origin + p_delta
+    root_state = asset.data.default_root_state.torch[env_ids].clone()
+    root_state[:, :3] += _cloner_env_origins(env)[env_ids]
+    if reset_root_to_motion_pose:
+        root_state[:, :3] += buf.root_pos_delta(start_steps).to(asset.device)
 
-        if reset_root_to_motion_quat:
-            default_root_quat = sim_compat.xyzw_to_wxyz(asset.data.default_root_state.torch[env_ids, 3:7])
-            q_delta0 = buf.root_quat_wxyz(start_steps)
-            q_target = torch.stack(
-                (
-                    q_delta0[:, 0] * default_root_quat[:, 0]
-                    - q_delta0[:, 1] * default_root_quat[:, 1]
-                    - q_delta0[:, 2] * default_root_quat[:, 2]
-                    - q_delta0[:, 3] * default_root_quat[:, 3],
-                    q_delta0[:, 0] * default_root_quat[:, 1]
-                    + q_delta0[:, 1] * default_root_quat[:, 0]
-                    + q_delta0[:, 2] * default_root_quat[:, 3]
-                    - q_delta0[:, 3] * default_root_quat[:, 2],
-                    q_delta0[:, 0] * default_root_quat[:, 2]
-                    - q_delta0[:, 1] * default_root_quat[:, 3]
-                    + q_delta0[:, 2] * default_root_quat[:, 0]
-                    + q_delta0[:, 3] * default_root_quat[:, 1],
-                    q_delta0[:, 0] * default_root_quat[:, 3]
-                    + q_delta0[:, 1] * default_root_quat[:, 2]
-                    - q_delta0[:, 2] * default_root_quat[:, 1]
-                    + q_delta0[:, 3] * default_root_quat[:, 0],
-                ),
-                dim=-1,
-            )
-            q_target = q_target / torch.linalg.norm(q_target, dim=-1, keepdim=True).clamp_min(1e-8)
-            root_pose[:, 3:7] = sim_compat.wxyz_to_xyzw(q_target)
-
-        sim_compat.write_root_pose(asset, root_pose, env_ids=env_ids)
-        sim_compat.write_root_velocity(asset,
-            torch.zeros((env_ids.numel(), 6), device=asset.device, dtype=torch.float32),
-            env_ids=env_ids,
+    if reset_root_to_motion_quat:
+        default_root_quat = sim_compat.xyzw_to_wxyz(root_state[:, 3:7])
+        q_delta0 = buf.root_quat_wxyz(start_steps)
+        q_target = torch.stack(
+            (
+                q_delta0[:, 0] * default_root_quat[:, 0]
+                - q_delta0[:, 1] * default_root_quat[:, 1]
+                - q_delta0[:, 2] * default_root_quat[:, 2]
+                - q_delta0[:, 3] * default_root_quat[:, 3],
+                q_delta0[:, 0] * default_root_quat[:, 1]
+                + q_delta0[:, 1] * default_root_quat[:, 0]
+                + q_delta0[:, 2] * default_root_quat[:, 3]
+                - q_delta0[:, 3] * default_root_quat[:, 2],
+                q_delta0[:, 0] * default_root_quat[:, 2]
+                - q_delta0[:, 1] * default_root_quat[:, 3]
+                + q_delta0[:, 2] * default_root_quat[:, 0]
+                + q_delta0[:, 3] * default_root_quat[:, 1],
+                q_delta0[:, 0] * default_root_quat[:, 3]
+                + q_delta0[:, 1] * default_root_quat[:, 2]
+                - q_delta0[:, 2] * default_root_quat[:, 1]
+                + q_delta0[:, 3] * default_root_quat[:, 0],
+            ),
+            dim=-1,
         )
+        q_target = q_target / torch.linalg.norm(q_target, dim=-1, keepdim=True).clamp_min(1e-8)
+        root_state[:, 3:7] = sim_compat.wxyz_to_xyzw(q_target)
+
+    sim_compat.write_root_pose(asset, root_state[:, :7], env_ids=env_ids)
+    aligns_root = reset_root_to_motion_pose or reset_root_to_motion_quat
+    if root_velocity is not None and aligns_root:
+        # The reference derivative is defined at the root link origin in the world frame.
+        if not reset_root_to_motion_pose:
+            root_velocity[:, :3] = 0.0
+        if not reset_root_to_motion_quat:
+            root_velocity[:, 3:] = 0.0
+        asset.write_root_link_velocity_to_sim_index(root_velocity=root_velocity, env_ids=env_ids)
+    else:
+        if aligns_root:
+            root_state[:, 7:].zero_()
+        sim_compat.write_root_velocity(asset, root_state[:, 7:], env_ids=env_ids)
 
     q0 = buf.q_ref_abs(start_steps).to(asset.device)  # [N, J]
     target_q = q0.clone()
@@ -300,10 +308,11 @@ def reset_to_motion_start(
     soft_limits = asset.data.soft_joint_pos_limits.torch[env_ids]
     target_q = torch.clamp(target_q, soft_limits[..., 0], soft_limits[..., 1])
 
-    target_qd = torch.zeros_like(target_q)
+    if target_qd is None:
+        target_qd = torch.zeros_like(target_q)
     if joint_vel_noise > 0.0:
         from source.my_task.mdp.validation_random import uniform_like
-        target_qd = (
+        target_qd = target_qd + (
             uniform_like(env, target_qd, "reset:joint_vel", env_ids) * (2.0 * joint_vel_noise) - joint_vel_noise
         )
 

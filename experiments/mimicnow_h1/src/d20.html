@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anon H1 · D2.0 性能看板</title>
+<style>
+body{font:15px/1.6 system-ui,'Microsoft YaHei';color:#e9efff;background:#0c1421;max-width:1400px;margin:auto;padding:24px 3%}h1{font-size:24px}small,th,p{color:#a4b4cc}header,section{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+article,main{background:#142034;border:1px solid #293953;border-radius:12px;padding:14px 18px;margin:8px 0}article{flex:1;min-width:150px}b{font-size:23px;display:block;color:#85e7ce}main{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}th,td{padding:9px 10px;border-bottom:1px solid #293953}td:first-child,th:first-child{text-align:left}.bad{color:#ffab95}.ok{color:#85e7ce}em{font-style:normal;color:#ffbdd5}pre{max-height:200px;overflow:auto;white-space:pre-wrap}i{display:inline-block;height:8px;background:#8eb5ff;margin-right:12px}a{color:#b5d2ff}
+</style>
+<header><h1>爱音 H1　/　D2.0 并行性能</h1><small>Isaac Sim · PhysX　120 / 30 Hz　 RTX 5090 D v2</small></header>
+<p id="state"></p><section id="cards"></section><main><strong>完整训练循环</strong>
+<p>按每秒真实转移数比较。显存余量取整卡采样最低值，含桌面和其他程序。初筛使用快速矩阵乘法，最终候选使用 FP32 并验证重置位置。橙色代表余量不足 10%。</p>
+<table><thead><tr><th>运行</th><th>环境</th><th>模型 / 策略批量</th><th>回放块</th><th>重置</th><th>循环秒</th><th>采集转移/秒</th><th>端到端步/秒</th><th>模型更新/秒</th><th>虚拟步/秒</th><th>GPU</th><th>空余显存</th><th>状态</th></tr></thead><tbody id="body"></tbody></table></main>
+<main><strong>实测时间分布</strong><p>蓝色为采集，粉色为世界模型，绿色为策略和价值网络。</p><div id="bars"></div></main>
+<main><strong>近期事件</strong><pre id="events"></pre></main>
+<script>
+const rows=/*DATA*/;
+const last=rows.at(-1)||{},el=id=>document.getElementById(id),num=x=>Math.round(x).toLocaleString('en-US');
+let a=rows.filter(x=>x.event==='summary'),best=last.chosen?rows.findLast(x=>x.run===last.chosen&&x.event==='summary'):a.filter(x=>x.checks.reset_error!==undefined&&x.passed&&x.free_pct>=10).sort((x,y)=>y.rate-x.rate)[0];
+el('state').textContent=[last.clock,last.run,last.event,last.note].filter(Boolean).join('　·　');
+el('cards').innerHTML=[['完成测试',a.length],[last.chosen?'选定配置':'当前候选',best?.run||'—'],['端到端步/秒',best?num(best.rate):'—'],['最近显存余量',last.free_pct===undefined?'—':last.free_pct+' %']].map(([k,v])=>'<article><small>'+k+'</small><b>'+v+'</b></article>').join('');
+let max=Math.max(1,...a.map(x=>x.rate));
+for(const x of a){
+let tr=document.createElement('tr');tr.className=(!x.passed||x.free_pct<10)?'bad':x===best?'ok':'';
+for(const y of [x.run,x.n,x.wm+' / '+x.actor,x.blocks??2,num(x.resets),x.seconds.toFixed(3),num(x.physics),num(x.rate),x.updates.toFixed(1),num(x.imagined),x.gpu_pct+'%',x.free_pct+'%',!x.passed?'异常':x.free_pct<10?'余量低':x.checks.reset_error===undefined?'初筛':x===best?'✓ 通过':'通过']){let td=document.createElement('td');td.textContent=y;tr.append(td)}
+el('body').append(tr);
+el('bars').innerHTML+='<div style="display:flex;align-items:center"><span style="width:180px">'+x.run+'</span>'+[x.collect,x.model,x.policy].map((t,j)=>'<i style="margin:2px;width:'+t/x.seconds*55+'%;background:'+['#8eb5ff','#ffbdd5','#85e7ce'][j]+'"></i>').join('')+'　'+num(x.rate)+'</div>'
+}
+el('events').textContent=rows.slice(-16).reverse().map(x=>[x.clock,x.run,x.event,x.note,x.ml===undefined?'':`模型损失 ${x.ml.toPrecision(4)}　策略代价 ${x.al.toPrecision(4)}　价值损失 ${x.vl.toPrecision(4)}　重置 ${x.reset}　提前终止 ${x.term}`].filter(Boolean).join('  ')).join('\n');
+if(!['finished','failed'].includes(last.event))setTimeout(()=>location.reload(),8000)
+</script>

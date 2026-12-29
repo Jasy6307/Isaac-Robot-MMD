@@ -26,6 +26,17 @@ class BoundedPPOTests(unittest.TestCase):
             num_mini_batches=2, learning_rate=1.e-3, desired_kl=.015)
         return alg, obs
 
+    def test_consolidation_cap_and_restore(self):
+        alg, _ = self.make()
+        alg.configure_learning_rate("full", consolidating=True)
+        alg.learning_rate = .001
+        self.assertEqual(alg.optimizer.param_groups[0]["lr"], 2.e-5)
+        other, _ = self.make()
+        other.load(alg.save())
+        self.assertEqual(other.lr_max, 2.e-5)
+        other.configure_learning_rate("full")
+        self.assertEqual(other.lr_max, 5.e-5)
+
     def update_with_kl(self, alg, obs, kl):
         # Force the measured KL so tests exercise native RSL scheduler branches.
         alg.actor.get_kl_divergence = lambda old, new: torch.full((old[0].shape[0],), kl)
@@ -46,7 +57,7 @@ class BoundedPPOTests(unittest.TestCase):
         return rates
 
     def test_high_kl_lowers_rate_and_respects_floor_on_every_step(self):
-        for stage in ("long", "full"):
+        for stage in ("long", "extended", "full"):
             with self.subTest(stage=stage):
                 alg, obs = self.make()
                 alg.configure_learning_rate(stage)

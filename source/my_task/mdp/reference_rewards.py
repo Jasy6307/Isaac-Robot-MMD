@@ -1,9 +1,10 @@
 """Unified G1 reference objectives, independent of action labels and clip time.
 
 Reference FK uses the exact runtime joint baseline and resampled motion buffer.
-Positions, orientations and velocities of feet are measured in the pelvis frame.
+Foot pose and velocity use the pelvis frame. Swing sole clearance uses world Z.
 The policy/observation layout is unchanged; legacy rewards remain importable.
 """
+from contextlib import nullcontext
 from pathlib import Path
 import numpy as np
 import torch
@@ -13,21 +14,25 @@ from source import sim_compat
 from source.my_task.motion_reference import get_or_create_motion_buffer, motion_steps
 from source.my_task.mdp import jump
 from source.my_task.mdp.root_reference import root_reference_quat_w, root_yaw_error_rad
-from source.train_workflow.utils.reference_objectives import tracking_score, contact_score, exploration_strength
+from source.train_workflow.utils.reference_objectives import (
+    contact_score, exploration_strength, sole_clearance, swing_clearance_cost,
+    swing_clearance_mask, swing_gap_cost, tracking_score,
+)
 
 
 def _tables(env):
     cache = getattr(env, "_reference_reward_tables", None)
     if cache is not None:
         return cache
-    from source.train_workflow.utils.motion.robot_fk import robot_fk
+    from source.train_workflow.utils.motion.robot_fk import robot_fk, sole_collision_spheres
     robot = env.scene["robot"]
     action = env.cfg.actions.joint_pos
     buf = get_or_create_motion_buffer(env, action.motion_h5_path, action.motion_window_seconds)
     steps = torch.arange(buf.num_steps, device=env.device)
     q = buf.q_ref_abs(steps).detach().cpu().numpy()
     ankles = ("left_ankle_roll_link", "right_ankle_roll_link")
-    rotations, positions = robot_fk(Path(env.cfg.scene.robot.spawn.usd_path), robot.joint_names, q, links=ankles)
+    usd = Path(env.cfg.scene.robot.spawn.usd_path)
+    rotations, positions = robot_fk(usd, robot.joint_names, q, links=ankles)
     pos = np.stack([positions[link] for link in ankles], axis=1)
     quat = np.stack([Rotation.from_matrix(rotations[link]).as_quat() for link in ankles], axis=1)
     # Append an identical last frame: held targets have exactly zero velocity.
@@ -47,6 +52,22 @@ def _tables(env):
         if not report.get(key):
             raise ValueError("Unified rewards require a freshly analyzed v6 reference")
         cache[key] = torch.tensor(report[key], device=env.device, dtype=torch.float32)
+    # Old deployment bundles retain their original reward configuration.
+    if getattr(env.cfg.rewards, "swing_sole_clearance", None) is not None:
+        from pxr import Usd
+
+        centers, radii = sole_collision_spheres(Usd.Stage.Open(str(usd)), ankles)
+        # Use the resampled joint targets at the control rate, not source-frame ankle heights.
+        local = pos[:, :, None, :] + np.stack([
+            centers[i] @ rotations[link].swapaxes(-1, -2) for i, link in enumerate(ankles)
+        ], axis=1)
+        cache.update(
+            centers=torch.as_tensor(centers, device=env.device, dtype=torch.float32),
+            radii=torch.as_tensor(radii, device=env.device, dtype=torch.float32),
+            reference_centers=torch.as_tensor(local, device=env.device, dtype=torch.float32),
+            swing_mask=torch.as_tensor(swing_clearance_mask(report), device=env.device),
+            ground_z=float(getattr(env.cfg.scene.terrain, "ground_z_offset", 0.)),
+        )
     env._reference_reward_tables = cache
     return cache
 
@@ -98,15 +119,28 @@ def metrics(env):
         foot_velocity=tracking_score(((local_v-table["vel"][indices])/scales["foot_velocity_m_s"]).square().sum(-1)).mean(-1),
         contact=contact_score(jump.full_step_ground_contacts(env), table["contact_support_confidence"][ri], table["contact_air_confidence"][ri]),
     )
+    if "swing_mask" in table:
+        actual = sole_clearance(foot_pose[..., 2], foot_pose[..., 3:7], table["centers"],
+                                table["radii"], table["ground_z"])
+        target = sole_clearance(ref_pos[:, 2:3], ref_q[:, None, :], table["reference_centers"][indices],
+                                table["radii"], table["ground_z"])
+        result["swing_sole_clearance"] = swing_clearance_cost(
+            actual, target, table["swing_mask"][ri], jump.phases(env).any(-1),
+            shortfall_m=scales["swing_shortfall_m"], overshoot_m=scales["swing_overshoot_m"],
+        )
     env._reference_reward_metrics = (key, result)
     return result
 
 
 def joint_tracking(env, h5_path, window_seconds):
     controller = getattr(env, "_auto_jump_controller", None)
-    if controller is not None:
+    if controller is None:
+        return metrics(env)["joint"]
+    # Training reuses the mask across curriculum statistics and reference rewards.
+    contact_scope = jump.reuse_full_step_ground_contacts(env) if controller.probe is None else nullcontext()
+    with contact_scope:
         controller.observe()
-    return metrics(env)["joint"]
+        return metrics(env)["joint"]
 
 
 def root_position(env):
@@ -135,6 +169,18 @@ def foot_velocity(env):
 
 def contact_tracking(env):
     return metrics(env)["contact"]
+
+
+def swing_sole_clearance(env):
+    return metrics(env)["swing_sole_clearance"]
+
+
+def swing_relative_height(env):
+    """Use the validation mask and ankle gap, including swings near touchdown."""
+    from source.my_task.mdp.auto_jump import swing_height_error
+
+    _, error = swing_height_error(env)
+    return swing_gap_cost(error, env.cfg.reference_reward_scales["swing_gap_m"])
 
 
 def jump_exploration(env):

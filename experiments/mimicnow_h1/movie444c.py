@@ -1,0 +1,83 @@
+"""Three generations of measured Isaac trajectories, same reference and replica."""
+import sys,os,traceback,argparse
+import numpy as np
+from movie444 import archives,film,measures,title,overlay
+from bank44 import ROOT,read,digest
+from unittest.mock import patch
+from pathlib import Path
+from render44 import WIDTH,HEIGHT
+U=ROOT/'U444c'
+def title(clip, rows):
+    from PIL import Image, ImageDraw
+    from video44 import fit, verdict
+    base = Image.new("RGB", (WIDTH, HEIGHT), "#101b2b")
+    d = ImageDraw.Draw(base)
+    fit(d, (20, 24), 500, clip["key"]+"    "+clip["title"], 23)
+    fit(d, (1260, 24), 505, "U4.4.4c    ·    首次实测结果  /  16 次通过数    ·    120 / 30 Hz",
+        17, "#c7d6eb", "rm", False)
+    for j, r in enumerate(rows):
+        a, b, tint = j*320, (j+1)*320, film.COLORS[j]
+        d.rectangle((a, 47, b-1, 85), fill="#1b2b43")
+        d.rectangle((a, 83, b-1, 85), fill=tint)
+        if r["kind"] == "actual":
+            fit(d, (a+12, 64), 149, r["label"], 18, tint)
+            fit(d, (b-12, 64), 143, f"{verdict(r['row'])}  {r['passes']}/16", 16,
+                "#8bf1cc" if r["row"]["passed"] else "#ffad9b", "rm")
+        else:
+            fit(d, (a+12, 64), 296, r["label"]+"   ·   "+r["key"], 18, tint)
+        d.rectangle((a+14, 626, b-14, 631), fill="#344763")
+        boundary = round(b-14-292*film.HOLD/r["planned"])
+        d.line((boundary, 623, boundary, 634), fill="#fdf7de", width=2)
+    return base
+def prepare():
+    from src.kinematics import Kinematics
+    from src.robot import load
+    fk=Kinematics(load())
+    libs=[archives(p) for p in (ROOT/'U443/eval',U/'before',U/'final')]
+    assert libs[-1][2]['model']==read(U/'locked.json')['sha256']
+    manifest=read(ROOT/'U443/library/manifest.json')
+    proof=dict(hashes=libs[-1][4],models=[z[2]['model'] for z in libs],fps=30,resolution=[1280,720],audio=False,timeline=[])
+    cuts=[];start=0
+    for name in read(U/'clips.json'):
+        rows=[]
+        for group,label in zip(libs,['U4.4.2b','U4.4.4b','U4.4.4c']):
+            folder=group[0]
+            ref,act,stats=film.load_take(folder,name,*group[1:4],fk)
+            with np.load(folder/(name+'.npz')) as f:measures(act,f['x'][1:])
+            act.update(label=label,passes=sum(group[2]['items'][name]['outcomes']))
+            rows.append(act)
+        assert all(np.array_equal(a['origin'],rows[0]['origin']) for a in rows)
+        with np.load(libs[-1][1][name]['path']) as f:measures(ref,f['x'][1:])
+        ref.update(label='新版参考')
+        rows.insert(2,ref)
+        k=name.split('_')[1]
+        for r in rows:r['native_steps']=manifest[k]['native_steps']
+        cam,pan=film.frame_camera([ref,*rows],4)
+        clip=dict(key=k,title=manifest[k]['name'],frames=ref['planned'],camera=cam,start=start,
+            columns=[dict(steps=len(a['poses']),label=a['label'],passed=a.get('passes')) for a in rows])
+        cuts.append((clip,rows,pan[:ref['planned']]))
+        proof['timeline'].append(clip)
+        start+=clip['frames']
+    proof['frames']=start
+    return proof,cuts,fk.names
+def main():
+    args=argparse.Namespace(folder=U/'render',run=U/'final',source=False,video=film.MEDIA/'Anon_H1_U444c.mp4')
+    check='--check' in sys.argv
+    if not check:
+        args.folder.mkdir()
+        (args.folder/'pid.txt').write_text(str(os.getpid()))
+        sys.path[:0]=[str(film.ROOT),str(film.ROOT/'source/pmx_prototype')]
+        from isaacsim import SimulationApp
+        app=SimulationApp({'headless':True,'width':1280,'height':720,'renderer':'RaytracedLighting','anti_aliasing':1,'extra_args':['--/app/asyncRendering=false']})
+    rc=1
+    try:
+        with patch.multiple(film,title=title,overlay=overlay,COLORS=('#ffc189','#bcdcff','#eeeefc','#73efd2')):
+            data=prepare()
+            if check:film.check(data)
+            else:film.record(app,data,args)
+        rc=0
+    except Exception:traceback.print_exc()
+    finally:
+        if not check:app.close(exit_code=rc)
+    raise SystemExit(rc)
+if __name__=='__main__':main()

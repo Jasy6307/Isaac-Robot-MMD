@@ -1,0 +1,33 @@
+#usda 1.0
+(
+    defaultPrim = "Robot"
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+def Xform "Robot" (
+    prepend references = @../../output/mimicnow_iris_20261228/official/data/g1_usd/g1_29dof/g1_29dof.usda@
+    variants = { string Physics = "physx" }
+)
+{
+    # Massless MJCF sensor frames would otherwise acquire artificial PhysX mass.
+    over "Geometry"
+    {
+        over "pelvis"
+        {
+            over "imu_in_pelvis" (active = false) {}
+            over "waist_yaw_link"
+            {
+                over "waist_roll_link"
+                {
+                    over "torso_link"
+                    {
+                        over "imu_in_torso" (active = false) {}
+                        over "d435_link" (active = false) {}
+                        over "mid360_link" (active = false) {}
+                    }
+                }
+            }
+        }
+    }
+}

@@ -104,6 +104,31 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Buffer.from_reference(self.reference, path="unused", **self.kwargs)
 
+    def test_reference_velocity_reloads_link_motion_and_stops_at_boundaries(self):
+        tables = self.reference["tables"]
+        count = len(tables["_phase"])
+        t = torch.arange(count, dtype=torch.float32) / self.kwargs["control_hz"]
+        linear = torch.tensor([0.4, -0.2, 0.1])
+        joint_speed = torch.tensor([-0.5, 0.3, 0.7])
+        yaw_speed = 0.6
+        tables["_root_pos_delta"] = t[:, None] * linear
+        tables["_q_ref_abs"] = torch.tensor(self.defaults) + t[:, None] * joint_speed
+        tables["_q_ref_rel"] = t[:, None] * joint_speed
+        half_yaw = .5 * yaw_speed * t
+        quaternion = torch.stack((half_yaw.cos(), t * 0., t * 0., half_yaw.sin()), dim=-1)
+        quaternion[2] *= -1
+        tables["_root_quat_wxyz"] = quaternion
+
+        sample = Buffer.from_reference(self.reference, path="unused", **self.kwargs)
+        root_velocity, joints = sample.reference_velocities(torch.tensor([0, 1, count - 1]))
+        torch.testing.assert_close(root_velocity[1], torch.cat((linear, torch.tensor([0., 0., yaw_speed]))))
+        torch.testing.assert_close(joints[1], joint_speed)
+        torch.testing.assert_close(root_velocity[[0, 2]], torch.zeros(2, 6))
+        torch.testing.assert_close(joints[[0, 2]], torch.zeros(2, 3))
+        repeated_root, repeated_joints = sample.reference_velocities(torch.tensor([1, 1, -1, count + 1]))
+        torch.testing.assert_close(repeated_root, root_velocity[[1, 1, 0, 2]], rtol=0., atol=0.)
+        torch.testing.assert_close(repeated_joints, joints[[1, 1, 0, 2]], rtol=0., atol=0.)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 · 四段舞蹈复测</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c111b;color:#e7eef9;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1560px;margin:auto;padding:22px 3vw}header,.line,.meta,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:17px}header,.line{justify-content:space-between}
+small,.dim{color:#a3b3c9;font-size:13px}nav{margin:20px 0 14px}button,select,a{font:inherit;color:inherit}
+a{color:#9adfd5}button,select{border:1px solid #34455e;background:#182438;padding:7px 12px;border-radius:7px;cursor:pointer}
+button:hover{border-color:#95ded6}button[aria-pressed=true]{border-color:#6ee3d2;background:#193c40;color:#99f6e4}
+.cols{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(326px,1fr);gap:15px;align-items:start}
+article,aside{background:#121e30;border:1px solid #28374b;border-radius:12px;overflow:hidden}
+video{width:100%;aspect-ratio:16/9;display:block;background:#090f1b}aside,.pad{padding:16px}
+.meta{font-size:13px}.meta button{padding:5px 10px}.stamp{color:#7de3d1}
+table{border-collapse:collapse;width:100%;margin:10px 0 14px;font-size:14px}th,td{text-align:right;border-bottom:1px solid #29394f;padding:8px 0}
+th:first-child,td:first-child{text-align:left}th{font-weight:500;color:#a3b3c9}
+canvas{width:100%;height:175px;display:block;margin-top:14px;cursor:crosshair}#measure{font-size:14px}
+.tip{background:#192a40;border-left:3px solid #79d4ca;padding:12px;border-radius:0 6px 6px 0;margin-top:14px;font-size:14px}
+footer{padding:13px 0;display:flex;flex-wrap:wrap;gap:16px}
+@media(max-width:990px){.cols{grid-template-columns:1fr}main{padding:14px}nav{gap:6px}button{font-size:14px}canvas{height:210px}}
+</style>
+<main>
+<header><h1>爱音 H1　<span class="stamp">舞蹈复测</span></h1><small>Isaac Sim　120 / 30 Hz　·　原始四段参考　·　冻结策略</small></header>
+<nav id="songs" aria-label="选择舞蹈"></nav>
+<div class="cols">
+<article>
+<video id="film" controls playsinline muted preload="auto" aria-label="爱音舞蹈实测"></video>
+<div class="pad">
+<div class="line"><div id="modes" class="meta"><button data-mode="slow">三版半速</button><button data-mode="compare">三版原速</button><button data-mode="reference">参考与 U4.3</button></div>
+<div class="meta"><button id="prev">前一步</button><button id="next">后一步</button><button id="near">U4.3 失衡前</button></div></div>
+<p class="dim" style="margin-top:12px">三版由左到右为 U3、U4.2、U4.3。半速版在最后一版终止后保留 0.4 秒仿真时间。定格后不再计分。</p>
+</div></article>
+<aside>
+<div class="line"><h2 id="name"></h2><small id="clock"></small></div>
+<table><thead><tr><th>权重</th><th>舞段 / 120 步</th><th>保持 / 60 步</th><th>实测时长</th></tr></thead><tbody id="results"></tbody></table>
+<div class="line"><select id="measure" aria-label="逐帧测量值"><option>骨盆水平误差 · cm</option><option>关节平均误差 · °</option><option>骨盆倾角 · °</option><option>腰腿误差 · °</option><option>颈臂误差 · °</option><option>骨盆高度 · cm</option></select><small>点曲线定位</small></div>
+<canvas id="plot"></canvas>
+<div id="now" class="meta"></div>
+<p id="detail" class="tip"></p>
+<p class="dim" style="margin-top:10px">横轴为仿真秒数。曲线在实测终止帧截止。每条完整验收包含 4 秒动作和 2 秒保持，图中显示当前视频所覆盖的时间段。</p>
+</aside></div>
+<footer class="dim"><span>无声 720P 录像</span><a id="file" target="_blank" rel="noopener">打开当前 MP4 ↗</a><span>四段均有离线碰撞与动力学警告。仅作项目内回归对照。</span></footer>
+</main>
+<script>
+'use strict'
+const data=/*DATA*/
+const $=id=>document.getElementById(id),film=$('film'),canvas=$('plot'),ctx=canvas.getContext('2d')
+const keys=['U3','U42','U43'], names=['U3','U4.2','U4.3'],colors=['#acbefd','#f4c28d','#5fe2c9']
+const notes=['U4.3 比 U4.2 提前 13 步失衡，三版都没有完成舞段。','只有 U3 完成 120 步舞段，在保持第 25 步终止。留意 U4.3 抬手后骨盆前倾。','U4.3 比 U4.2 多坚持 3 步，仍比 U3 少 16 步。','U4.3 比 U4.2 多坚持 7 步，比 U3 多 1 步。三版均在动作前半段终止。']
+let index=Math.max(0,data.clips.findIndex(v=>v.key===location.hash.slice(1))), mode='slow',step=1
+const current=()=>data.clips[index],video=()=>data.videos[mode],part=()=>video().parts[index]
+function show(){
+ const clip=current()
+ $('name').textContent=clip.key+'　'+clip.name
+ $('results').innerHTML=keys.map((key,j)=>{
+  const n=clip.items[key].frames.length
+  return '<tr><td style="color:'+colors[j]+'">'+names[j]+'</td><td>'+Math.min(n,120)+'</td><td>'+Math.max(0,n-120)+'</td><td>'+(n/30).toFixed(2)+' s</td></tr>'
+ }).join('')
+ $('detail').textContent=notes[index]
+ for(const [j,b] of Array.from($('songs').children).entries())b.setAttribute('aria-pressed',j===index)
+ for(const b of $('modes').children)b.setAttribute('aria-pressed',mode===b.dataset.mode)
+ $('file').href=video().name
+}
+function draw(){
+ const box=canvas.getBoundingClientRect(),r=devicePixelRatio||1,w=box.width,h=box.height
+ if(!w)return
+ canvas.width=Math.round(w*r);canvas.height=Math.round(h*r);ctx.scale(r,r)
+ const col=$('measure').selectedIndex,arrays=keys.map(k=>current().items[k].frames.map(row=>row[col]))
+ const n=part().steps,xx=i=>32+(w-43)*i/n
+ const top=Math.ceil(Math.max(...arrays.flat())/5)*5,yy=v=>h-25-(h-37)*v/top
+ ctx.font='11px Segoe UI';ctx.textAlign='right';ctx.fillStyle='#99adc6'
+ for(const frac of [0,.5,1]){
+  const y=yy(top*frac);ctx.fillText(top*frac,27,y+3);ctx.fillStyle='#293a52';ctx.fillRect(32,y,w-43,1);ctx.fillStyle='#99adc6'
+ }
+ ctx.textAlign='center'
+ for(let i=0;i<=n;i+=30)ctx.fillText(i/30,xx(i),h-5)
+ if(n>120){ctx.fillStyle='#dbe6ff12';ctx.fillRect(xx(120),11,xx(n)-xx(120),h-36)}
+ for(const [j,arr] of arrays.entries()){
+  ctx.strokeStyle=colors[j];ctx.lineWidth=2;ctx.beginPath();arr.forEach((v,i)=>ctx.lineTo(xx(i+1),yy(v)));ctx.stroke()
+  ctx.fillStyle=colors[j];ctx.beginPath();ctx.arc(xx(arr.length),yy(arr.at(-1)),3.1,0,Math.PI*2);ctx.fill()
+ }
+ ctx.fillStyle='#fafbff';ctx.fillRect(xx(step),11,1,h-36)
+ $('clock').textContent='第 '+step+' 步 · '+(step/30).toFixed(2)+' s'
+ $('now').innerHTML=arrays.map((a,j)=>'<span style="color:'+colors[j]+'">'+names[j]+' '+(step>a.length?'已终止':a[step-1].toFixed(2))+'</span>').join('')
+}
+function move(i,play=false){
+ const p=part();step=Math.max(1,Math.min(p.steps,Math.round(i)))
+ film.pause()
+ if(film.readyState>=1)film.currentTime=(p.start+(step-1)*p.repeat+.05)/30
+ draw()
+ if(play)film.play().catch(()=>{})
+}
+function load(playing){
+ show();const pos=step
+ film.onloadedmetadata=()=>{move(pos,playing);film.onloadedmetadata=null}
+ film.src=video().name
+}
+for(const [i,clip] of data.clips.entries()){
+ const b=document.createElement('button')
+ b.textContent=clip.key+'　'+clip.name
+ b.onclick=()=>{index=i;show();move(1,true)}
+ $('songs').appendChild(b)
+}
+for(const b of $('modes').children)b.onclick=()=>{if(mode!==b.dataset.mode){mode=b.dataset.mode;load(!film.paused)}}
+$('prev').onclick=()=>move(step-1)
+$('next').onclick=()=>move(step+1)
+$('near').onclick=()=>move(current().items.U43.frames.length-15)
+$('measure').onchange=draw
+canvas.onclick=e=>move((e.offsetX-32)/(canvas.clientWidth-43)*part().steps)
+function clock(t){
+ if(film.seeking||film.readyState<1)return
+ const f=Math.floor(t*30+.001),segments=video().parts
+ let k=segments.findIndex(p=>p.start+p.steps*p.repeat>f)
+ if(k<0)k=segments.length-1
+ if(index!==k){index=k;show()}
+ const next=Math.min(part().steps,1+Math.floor((f-part().start)/part().repeat))
+ if(step!==next){step=next;draw()}
+}
+if(film.requestVideoFrameCallback){
+ function frame(t,m){clock(m.mediaTime);film.requestVideoFrameCallback(frame)}
+ film.requestVideoFrameCallback(frame)
+}else film.ontimeupdate=()=>clock(film.currentTime)
+film.onseeked=()=>clock(film.currentTime)
+window.addEventListener('resize',draw)
+load(false)
+</script></html>

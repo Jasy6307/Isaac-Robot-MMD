@@ -1,5 +1,6 @@
 """CPU checks for jump phase and takeoff gating, without launching Isaac."""
 import ast
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
@@ -10,9 +11,10 @@ tree = ast.parse((ROOT / "source/my_task/mdp/jump.py").read_text(encoding="utf-8
 names = {"phases", "upward_velocity", "flight_state", "airborne_close", "phase_joint_tracking"}
 names.add("sustained_flight")
 names.add("full_step_ground_contacts")
+names.add("reuse_full_step_ground_contacts")
 nodes = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in names)
          or (isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "PHASES" for x in n.targets))]
-ns = dict(torch=torch, motion_steps=lambda env: env.steps,
+ns = dict(torch=torch, contextmanager=contextmanager, motion_steps=lambda env: env.steps,
           ground_forces=lambda env: env.forces,
           joint_pos_tracking_exp=lambda env, *args: torch.ones(env.num_envs))
 ns["sim_compat"] = NS(as_torch=lambda value: value)
@@ -73,6 +75,31 @@ class TermTests(unittest.TestCase):
             "jump_left_ground": NS(data=NS(normal_force_matrix_w_history=history)),
             "jump_right_ground": NS(data=NS(normal_force_matrix_w_history=torch.zeros_like(history)))})
         self.assertEqual(ns["full_step_ground_contacts"](env).tolist(), [[True, False]])
+
+    def test_contact_reuse_ends_before_a_reset_in_the_same_step(self):
+        left = torch.zeros(1, 4, 1, 1, 3)
+        right = torch.zeros_like(left)
+        left[0, 3, 0, 0, 2] = 100.
+        env = NS(cfg=NS(decimation=4), common_step_counter=1, scene={
+            "jump_left_ground": NS(data=NS(normal_force_matrix_w_history=left)),
+            "jump_right_ground": NS(data=NS(normal_force_matrix_w_history=right)),
+        })
+        contacts = ns["full_step_ground_contacts"]
+        reuse = ns["reuse_full_step_ground_contacts"]
+
+        with reuse(env):
+            initial = contacts(env)
+            self.assertIs(contacts(env), initial)
+            self.assertEqual(initial.tolist(), [[True, False]])
+        left.zero_()
+        right[0, 2, 0, 0, 2] = 100.
+        self.assertEqual(contacts(env).tolist(), [[False, True]])
+
+        with self.assertRaisesRegex(RuntimeError, "reward interrupted"), reuse(env):
+            self.assertEqual(contacts(env).tolist(), [[False, True]])
+            raise RuntimeError("reward interrupted")
+        right.zero_()
+        self.assertEqual(contacts(env).tolist(), [[False, False]])
 
     def test_three_events_and_ordinary_motion(self):
         env = self.env()

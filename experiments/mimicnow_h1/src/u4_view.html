@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 H1 · U4.0 动作浏览</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0c1019;--sheet:#141b28;--rim:#293347;--muted:#a4b2c6;--fg:#edf3fa;--left:#51d9cb;--right:#ff9eae;--gold:#ffd083}
+body{margin:0;padding:22px clamp(12px,2vw,40px);background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+body>div{max-width:1740px;margin:auto}
+header,.row{display:flex;align-items:center;gap:9px}
+header,.between{justify-content:space-between}
+header{padding-bottom:18px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:21px;font-weight:650}
+h2{font-size:19px;line-height:1.35}
+h3{font-size:14px}
+small,.small{font-size:12px;color:var(--muted)}
+mark{background:#203338;color:var(--left);font-weight:600;padding:4px 10px;border-radius:6px}
+button,select,input{border:1px solid var(--rim);background:#1b2435;font:inherit;color:inherit;padding:6px 10px;border-radius:7px;min-width:0}
+button,select,input[type=range],input[type=checkbox]{cursor:pointer;accent-color:var(--left)}
+button:hover,select:hover{background:#25354b}
+:focus-visible{outline:2px solid var(--left);outline-offset:2px}
+button[aria-pressed=true]{color:#091b22;background:var(--left);border-color:var(--left);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+a{color:#96dcdc;text-underline-offset:3px}
+main{display:grid;grid-template-columns:clamp(220px,20vw,315px) minmax(0,1fr) clamp(240px,21vw,320px);gap:14px}
+aside,section{background:var(--sheet);border:1px solid var(--rim);border-radius:14px;min-width:0}
+aside{display:flex;flex-direction:column}
+.pad{padding:15px 16px}
+.filters{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.filters button{padding:6px 1px}
+#search{width:100%;margin:12px 0 8px;font-size:13px}
+#filter{width:100%;margin-top:8px;padding:5px}
+nav{flex:1 1 0;min-height:400px;overflow:auto;scrollbar-color:#475873 var(--sheet);scrollbar-width:thin;padding:0 8px 10px}
+nav button{display:grid;grid-template-columns:34px 1fr 16px;gap:4px;align-items:center;text-align:left;padding:12px 8px;background:transparent;border-color:transparent;width:100%;font-size:13px}
+nav b,.code{font:600 12px Consolas,monospace;color:#8fa5be}
+nav button[aria-current=true]{border-color:#3f5d65;background:#1b373e}
+nav button[aria-current=true] b,.code{color:var(--left)}
+nav button span{overflow-wrap:anywhere}
+div[hidden],button[hidden],span[hidden],video[hidden],canvas[hidden],a[hidden]{display:none}
+.good{color:var(--left)}
+.warn{color:var(--gold)}
+.bad{color:var(--right)}
+section{display:flex;flex-direction:column;overflow:hidden}
+.clip{padding:14px 17px;flex-wrap:wrap;border-bottom:1px solid var(--rim)}
+.tabs{display:flex;gap:5px}
+.tabs button{font-size:13px}
+.title{flex:1;min-width:165px}
+.title small{display:block;margin-top:5px}
+.stage{position:relative;flex:1 1 auto;min-height:clamp(340px,50vh,690px);background:radial-gradient(ellipse at 45% 44%,#1e3045,#0d1624 78%);overflow:hidden;isolation:isolate}
+#scene,video{display:block;position:absolute;inset:0;width:100%;height:100%}
+video{object-fit:contain;background:#080d15}
+#scene{touch-action:none;cursor:grab}
+#scene:active{cursor:grabbing}
+.lens,.legend{position:absolute;top:12px;display:flex;gap:6px;flex-wrap:wrap}
+.lens{right:13px}
+.lens button{font-size:12px;background:#101b2aa8;padding:4px 8px}
+.lens button:hover{background:#31435f}
+.legend{left:16px;pointer-events:none}
+.legend span{display:flex;align-items:center;gap:6px;font-size:12px}
+.legend span:before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.help{position:absolute;bottom:10px;left:16px;pointer-events:none;text-shadow:0 1px 3px #081019}
+.checks{position:absolute;bottom:10px;right:16px}
+.checks label{display:flex;align-items:center;gap:3px;user-select:none}
+#playbar{padding:12px 16px 15px;border-top:1px solid var(--rim)}
+#seek{width:100%;margin:0;height:14px;padding:0;display:block}
+.ticks{position:relative;margin:2px 7px 0}
+#strips{width:100%;height:26px;display:block;cursor:pointer}
+#cursor{position:absolute;height:100%;width:2px;top:0;background:white;pointer-events:none}
+.controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px}
+.controls button,.controls select{padding:6px 9px;font-size:13px}
+.controls #play{background:var(--left);color:#0d1b23;min-width:60px;font-weight:650}
+#clock{margin-left:6px;font:14px Consolas,monospace}
+.spacer{flex:1}
+.details>div+div{border-top:1px solid var(--rim)}
+.feet{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0}
+.feet div{padding:8px;background:#0e1623;border-radius:8px}
+.feet strong{font-size:16px;display:block;margin-top:4px}
+dl{display:grid;grid-template-columns:auto 1fr;font-size:13px;gap:7px;margin:11px 0 2px}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+dt{color:var(--muted)}
+#qaNote,#fail,#sourceText{overflow-wrap:anywhere;margin-top:8px;font-size:12px}
+.details .pad{padding-block:13px}
+footer{padding-block:14px;font-size:12px;display:flex;flex-wrap:wrap;gap:5px 18px;color:var(--muted)}
+footer a{color:inherit}
+@media(max-width:1110px){
+ main{grid-template-columns:235px minmax(0,1fr)}
+ .details{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,1fr)}
+ .details>div+div{border:none}
+ .stage{min-height:445px}
+}
+@media(max-width:760px){
+ body{padding:12px}
+ header{padding:0 0 12px}
+ main{display:flex;flex-direction:column}
+ section{order:-1}
+ .stage{min-height:clamp(315px,55vh,510px)}
+ .pad,.clip{padding:12px}
+ nav{min-height:210px;max-height:270px}
+ .controls{gap:6px}
+ .controls #clock{flex-basis:115px;margin-left:0}
+ .help{display:none}
+ .lens{top:auto;bottom:10px;left:10px;right:auto}
+ .checks{right:10px}
+ .lens button,.controls button{padding:5px 7px}
+ .legend{left:12px}
+ #frameLabel{display:none}
+}
+@media(max-width:520px){.details{grid-template-columns:1fr}.details>div+div{border-top:1px solid var(--rim)}}
+</style>
+<div>
+<header>
+ <div class="row"><mark>U4.0</mark><h1>爱音 H1 动作浏览</h1></div>
+ <div id="overview"></div>
+ <div class="small">Anon V4　/　31 轴　/　参考 30 Hz</div>
+</header>
+<main>
+ <aside>
+  <div class="pad">
+   <div class="row between"><h3>动作库</h3><small id="visible"></small></div>
+   <input type="search" id="search" placeholder="搜索编号、名称或来源" aria-label="搜索动作">
+   <div class="filters" id="groups"><button aria-pressed="true">全部</button><button aria-pressed="false">CMU</button><button aria-pressed="false">100STYLE</button></div>
+   <select id="filter" aria-label="筛选结果"><option value="all">全部结果</option><option value="warn">参考有提示</option><option value="pass">U3 通过</option><option value="fail">U3 未通过</option><option value="term">U3 提前终止</option></select>
+  </div>
+  <nav aria-label="动作列表"></nav>
+ </aside>
+ <section aria-label="动作播放">
+  <div class="clip row between">
+   <div class="title">
+    <h2 id="title"></h2>
+    <small id="subtitle"></small>
+   </div>
+   <div class="tabs"><button id="ref" aria-pressed="true">参考骨架</button><button id="film" aria-pressed="false" hidden>U3 实测</button></div>
+  </div>
+  <div class="stage">
+   <canvas id="scene" aria-label="可拖拽旋转的 3D 参考骨架"></canvas>
+   <div id="hud">
+    <div class="legend"><span style="color:var(--left)">左侧</span><span style="color:var(--right)">右侧</span><span style="color:var(--gold)">质心</span></div>
+    <div class="lens"><button id="front">正面</button><button id="side">侧面</button><button id="reset">复位</button></div>
+    <small class="help">拖动旋转　滚轮缩放</small>
+    <div class="checks row small"><label><input type="checkbox" checked id="follow">跟随</label><label><input type="checkbox" checked id="path">轨迹</label></div>
+   </div>
+   <video id="video" muted playsinline preload="metadata" hidden aria-label="U3 物理实测对比录像"></video>
+  </div>
+  <div id="playbar">
+   <div class="row between small" style="margin-bottom:7px">
+    <div>参考触地　<span style="color:var(--left)">左脚</span> / <span style="color:var(--right)">右脚</span>　<span class="warn">动力学未满足</span> / <span style="color:#ce9df9">碰撞</span></div>
+    <span id="phase"></span>
+   </div>
+   <input type="range" min="0" max="1" value="0" step="1" id="seek" aria-label="当前参考帧">
+    <div class="ticks"><canvas id="strips" title="前两行表示参考触地，第三行表示参考质检异常。白线为当前帧，单击跳转。"></canvas><i id="cursor"></i></div>
+   <div class="controls">
+    <button id="prev" title="上一条" aria-label="上一条">|◀</button>
+    <button id="play">播放</button>
+    <button id="next" title="下一条" aria-label="下一条">▶|</button>
+    <span id="clock"></span>
+    <small id="frameLabel"></small>
+    <span class="spacer"></span>
+    <select id="speed" aria-label="播放速率"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>1.5×</option></select>
+    <select id="repeat" aria-label="播放方式"><option>单条循环</option><option>顺序播放</option><option>播完暂停</option></select>
+   </div>
+   <small id="videoHelp" hidden>左侧为参考，右侧为实测。终止后右侧定格。</small>
+   <div id="error" class="warn" role="status"></div>
+  </div>
+ </section>
+ <aside class="details">
+  <div class="pad">
+   <div class="row between"><h3>参考姿态</h3><small>当前帧</small></div>
+   <div class="feet">
+    <div><span id="left" style="color:var(--left)"></span><strong id="hl"></strong></div>
+    <div><span id="right" style="color:var(--right)"></span><strong id="hr"></strong></div>
+   </div>
+   <small>足底最低点相对地面的高度</small>
+   <dl id="geometry"></dl>
+  </div>
+  <div class="pad">
+   <div class="row between"><h3>参考质检</h3><small id="qaFlag"></small></div>
+   <dl id="quality"></dl>
+   <p id="qaNote" class="warn"></p>
+  </div>
+  <div class="pad">
+   <div class="row between"><h3>冻结 U3</h3><b id="verdict"></b></div>
+   <dl id="metrics"></dl>
+   <p id="fail" class="warn"></p>
+   <a id="openVideo" class="small" target="_blank" rel="noopener" hidden>在新标签页观看此段 ↗</a>
+  </div>
+  <div class="pad">
+   <div class="row between"><h3>动作来源</h3><a id="source" class="small" target="_blank" rel="noopener"></a></div>
+   <p id="sourceText" class="small"></p>
+  </div>
+ </aside>
+</main>
+<footer>
+ <span>本地预览　已裁切、重采样并重定向至爱音，骨架为运动学参考</span>
+ <a href="https://mocap.cs.cmu.edu/" target="_blank" rel="noopener">CMU Graphics Lab · mocap.cs.cmu.edu · NSF EIA-0196217</a>
+ <span><a href="https://www.ianxmason.com/100style/" target="_blank" rel="noopener">The 100STYLE Dataset · Ian Mason</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
+</footer>
+</div>
+<script>
+'use strict'
+const all=/*CLIPS*/
+const $=id=>document.getElementById(id), nav=document.querySelector("nav")
+const scene=$("scene"),ctx=scene.getContext("2d"),video=$("video"),seek=$("seek")
+const left="#51d9cb",right="#ff9eae",bone="#d6e6f7",gold="#ffd083"
+const initialUrl=new URL(location.href)
+const fmt=(v,u="",k=2)=>Number.isFinite(v)?v.toFixed(k).replace(/^-0\.0+$/,s=>s.slice(1))+u:"—"
+const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n))
+const warning=m=>Array.isArray(m.qa.warnings)?m.qa.warnings.filter(Boolean):[m.qa.warnings].filter(Boolean)
+const set=(id,value)=>$(id).textContent=value
+function metrics(id,rows){
+ const dl=$(id)
+ dl.replaceChildren()
+ for(const [key,value] of rows){
+  const label=document.createElement("dt"),v=document.createElement("dd")
+  label.textContent=key
+  v.textContent=value
+  dl.append(label,v)
+ }
+}
+const allTrials=all.filter(m=>m.trial)
+set("overview",all.length+" 条参考　·　质检提示 "+all.filter(m=>warning(m).length).length+" 条"+
+ (allTrials.length?"　·　U3 通过 "+allTrials.filter(m=>m.trial.passed).length+" / "+allTrials.length:""))
+if(!allTrials.length)$("filter").options.length=2
+let group="全部", filtered=[],clip,pts,touch,step=0,end=0
+let azim=-.57,elev=.225,zoom=1,drag
+let running=false, film=false, loaded=false, timer=0, progress=0
+const rate=()=>parseFloat($("speed").value)
+const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+function select(m,play=false){
+ if(!m)return
+ pause()
+ clip=m
+ pts=new Float32Array(decode(m.pose).buffer)
+ touch=decode(m.contact)
+ end=m.steps+60
+ seek.max=end
+ step=0
+ set("title",m.id+"　"+m.name)
+ set("subtitle",m.group+"　·　动作 "+fmt(m.steps/30," 秒")+" ＋ 保持 2 秒")
+ const q=m.qa,t=m.trial
+ metrics("quality",[
+  ["逆动力学可行帧占比",fmt(q.id_feasible*100,"%",1)],
+  ["碰撞帧数（> 1 mm）",q.collision_frames??"—"],
+  ["关节峰值速度 / 限值",fmt(q.speed_ratio*100,"%",1)],
+  ["鞋底高度 RMS 误差",fmt(q.sole_rms_cm," cm")],
+  ["手腕位置 RMS 误差",fmt(q.wrist_rms_cm," cm")],
+  ["近地足底平均速度",fmt(q.slip_mps*100," cm/s")],
+  ["质心最大外移",fmt(q.com_out_cm," cm")]
+ ])
+ const notes=warning(m)
+ $("qaFlag").className=notes.length?"warn":"good"
+ set("qaFlag",notes.length?"有提示":"无提示")
+ set("qaNote",notes.join(" · "))
+ $("verdict").className=t?(t.passed?"good":"bad"):"small"
+ set("verdict",!t?"待评估":t.passed?"通过":t.terminated?"提前终止":"未通过")
+ metrics("metrics",t?[
+  ["实测 / 计划",t.steps+" / "+t.planned+" 帧"],
+  ["关节平均误差",fmt(t.q_deg,"°")],
+  ["水平平均误差",fmt(t.xy_m*100," cm")]
+ ]:[])
+ const reasons={termination:"提前终止",tracking:"跟踪超差",finish:"收尾未稳",support:"支撑",placement:"落点",heading:"朝向",events:"换脚",slip:"滑移"}
+ set("fail",!t?"":(Array.isArray(t.fail)?t.fail:[t.fail]).filter(Boolean).map(v=>reasons[v]||v).join(" · "))
+ $("source").href=m.group==="CMU"?"https://mocap.cs.cmu.edu/":"https://www.ianxmason.com/100style/"
+ set("source",m.group+" ↗")
+ set("sourceText",m.source+"　·　30 Hz 起点 "+m.start+" 帧")
+ $("openVideo").hidden=$("film").hidden=!t?.video
+ if(t?.video)$("openVideo").href=encodeURIComponent(t.video)+"#t="+(t.video_start/30).toFixed(4)+","+((t.video_start+t.planned)/30).toFixed(4)
+ for(const b of nav.children)b.setAttribute("aria-current",b.dataset.id===m.id)
+ const current=nav.querySelector('[aria-current="true"]')
+ if(current){
+  const r=current.getBoundingClientRect(),bounds=nav.getBoundingClientRect()
+  if(r.top<bounds.top||r.bottom>bounds.bottom)nav.scrollTop+=r.top-bounds.top-10
+ }
+ mode(film&&!!t?.video,play)
+ drawStrips()
+}
+function filter(){
+ const query=$("search").value.trim().toLowerCase(),flag=$("filter").value
+ filtered=all.filter(m=>(group==="全部"||m.group===group)&&
+  [m.id,m.name,m.source,m.group].join(" ").toLowerCase().includes(query)&&
+  (flag==="all"||(flag==="warn"&&warning(m).length)||(flag==="pass"&&m.trial?.passed)||
+   (flag==="fail"&&m.trial&&!m.trial.passed)||(flag==="term"&&m.trial?.terminated)))
+ nav.replaceChildren()
+ set("visible",filtered.length+" / "+all.length)
+ $("prev").disabled=$("next").disabled=!filtered.length
+ for(const m of filtered){
+  const b=document.createElement("button"),key=document.createElement("b"),name=document.createElement("span"),flag=document.createElement("strong")
+  key.textContent=m.id
+  name.textContent=m.name
+  flag.textContent=m.trial?(m.trial.passed?"✓":"×"):warning(m).length?"!":""
+  flag.className=m.trial?(m.trial.passed?"good":"bad"):"warn"
+  b.append(key,name,flag)
+  b.dataset.id=m.id
+  b.setAttribute("aria-current",m===clip)
+  b.onclick=()=>select(m,running)
+  nav.append(b)
+ }
+ if(!filtered.length)nav.textContent="没有匹配的动作"
+ else if(!filtered.includes(clip))select(filtered.find(m=>m.id===initialUrl.hash.slice(1))||filtered[0])
+}
+for(const b of $("groups").children)b.onclick=()=>{
+ group=b.textContent
+ for(const btn of $("groups").children)btn.setAttribute("aria-pressed",btn===b)
+ filter()
+}
+$("search").oninput=$("filter").onchange=filter
+
+function point(frame,k){
+ const i=(frame*28+k)*3
+ return [pts[i],pts[i+1],pts[i+2]]
+}
+function canvasSize(el){
+ const dpr=Math.min(window.devicePixelRatio||1,2)
+ const w=el.clientWidth,h=el.clientHeight
+ if(el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){
+  el.width=Math.round(w*dpr);el.height=Math.round(h*dpr)
+ }
+ el.getContext("2d").setTransform(dpr,0,0,dpr,0,0)
+ return [w,h]
+}
+function drawStrips(){
+ const el=$("strips"), c=el.getContext("2d"),[w,h]=canvasSize(el)
+ c.fillStyle="#0b1521";c.fillRect(0,0,w,h)
+ c.fillStyle="#323949";c.fillRect(w*clip.steps/end,0,w,h)
+ for(let s=0;s<2;s++){
+  c.fillStyle=s===0?left:right
+  for(let i=1;i<=end;i++)if(touch[i*2+s])
+   c.fillRect((i-1)*w/end,9*s,w/end+.5,7)
+ }
+ for(const [list,color] of [[clip.unstable,gold],[clip.collision,"#ce9df9"]]){
+  c.fillStyle=color
+  for(const i of list||[])c.fillRect(Math.max(0,i-1)*w/end,18,w/end+.5,7)
+ }
+ if(clip.trial?.terminated){
+  c.fillStyle="#ed7c7c"
+  c.fillRect(w*clip.trial.steps/end-1,0,2,h)
+ }
+}
+function paint(){
+ if(film||!clip)return
+ const [w,h]=canvasSize(scene)
+ if(!w||!h)return
+ ctx.clearRect(0,0,w,h)
+ const path=$("path").checked
+ const [X,Y]=point(step,0)
+ let cx=X,cy=Y,k=1
+ if(!$("follow").checked){
+  let x0=X,x1=X,y0=Y,y1=Y
+  for(let j=0;j<=clip.steps;j++){
+   const [x,y]=point(j,0)
+   x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)
+  }
+  cx=(x0+x1)/2;cy=(y0+y1)/2
+  k=1/(1+Math.hypot(x1-x0,y1-y0)/2.5)
+ }
+ const scale=Math.min(w/2.3,h/2.13)*zoom*k
+ const a=Math.cos(azim),b=Math.sin(azim),s=Math.sin(elev),c=Math.cos(elev)
+ function project([x,y,z]){
+  const dx=x-cx,dy=y-cy,dz=z-.83,d=dx*a+dy*b
+  return [w/2+scale*(dy*a-dx*b),h*.495-scale*(dz*c-d*s),c*d+s*dz]
+ }
+ function line(p,q,color,width=1){
+  ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1])
+  ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke()
+ }
+ function circle(p,r,color){
+  ctx.beginPath();ctx.arc(p[0],p[1],r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill()
+ }
+ ctx.lineCap="round";ctx.lineJoin="round"
+ const span=Math.min(25,Math.max(5,Math.ceil(w/scale*1.4)))
+ const spacing=span>10?1:.25
+ ctx.save()
+ // Fade the ground plane toward the far edge while keeping grid intersections fixed.
+ ctx.globalAlpha=.72
+ for(let i=-span;i<=span;i+=spacing){
+  const x=Math.floor(cx)+i,y=Math.floor(cy)+i
+  const color=Number.isInteger(i)?"#364d61":"#23364a"
+  line(project([x,cy-span,0]),project([x,cy+span,0]),color)
+  line(project([cx-span,y,0]),project([cx+span,y,0]),color)
+ }
+ ctx.restore()
+ const p=Array.from({length:28},(_,i)=>point(step,i)),v=p.map(project)
+ const com=p[19]
+ if(path){
+  for(let j=1;j<=clip.steps;j++){
+   const prev=point(j-1,19),next=point(j,19)
+   line(project([prev[0],prev[1],0]),project([next[0],next[1],0]),j<=step?"#f8ce78bb":"#b09d7d60",2)
+  }
+ }
+ const ground=project([com[0],com[1],0])
+ ctx.setLineDash([3,4]);line(v[19],ground,"#eace86a0");ctx.setLineDash([])
+ circle(ground,4,gold)
+ for(const [j,color] of [[0,left],[1,right]]){
+  const idx=[0,1,3,2].map(n=>n+20+4*j)
+  const sole=idx.map(i=>v[i])
+  const active=touch[step*2+j]
+  ctx.beginPath()
+  for(const p of sole)ctx.lineTo(p[0],p[1])
+  ctx.closePath()
+  ctx.fillStyle=color+(active?"90":"30");ctx.fill()
+  ctx.strokeStyle=color;ctx.lineWidth=active?2:1;ctx.stroke()
+  const ankle=v[7+7*j]
+  line(ankle,sole[0],color,1.7)
+  line(ankle,sole[2],color,1.7)
+ }
+ const order=[]
+ const size=Math.max(2.5,scale*.026)
+ function limb(a,b,color,width=1){
+  order.push([(v[a][2]+v[b][2])/2,()=>{
+   line(v[a],v[b],"#0a1422",size*width+2)
+   line(v[a],v[b],color,size*width)
+  }])
+ }
+ function dot(i,color,r){
+  order.push([v[i][2]+.005,()=>{
+   circle(v[i],r+1,"#0b1724");circle(v[i],r,color)
+   if(r>=4)circle(v[i],r*.42,"#d9f5ff")
+  }])
+ }
+ // Torso plane, pelvis and clavicle, then depth-sorted limbs.
+ ctx.beginPath()
+ for(const i of [8,15,12,5])ctx.lineTo(v[i][0],v[i][1])
+ ctx.closePath();ctx.fillStyle="#adcbf625";ctx.fill()
+ limb(0,1,bone,1.4);limb(1,2,bone,1.4);limb(2,3,bone)
+ limb(0,5,bone);limb(0,12,bone);limb(2,8,bone);limb(2,15,bone)
+ for(const [i,color] of [[5,left],[12,right]]){
+  limb(i,i+1,color,1.3);limb(i+1,i+2,color)
+  limb(i+3,i+4,color);limb(i+4,i+5,color,.9);limb(i+5,i+6,color,.85)
+  for(let j=i;j<=i+6;j++)dot(j,color,size*(i+6===j?1.1:.84))
+ }
+ dot(0,bone,size);dot(1,bone,size*.8)
+ order.push([v[3][2],()=>{
+  circle(v[3],.078*scale+1,"#101e2d");circle(v[3],.078*scale,bone)
+  line(v[3],v[4],"#63748b",size*.5)
+  circle(v[4],size*.45,"#435c7a")
+ }])
+ order.sort((a,b)=>a[0]-b[0]).forEach(([,draw])=>draw())
+ circle(v[19],size+1,"#774923");circle(v[19],size,gold)
+}
+function update(i,force=false){
+ i=clamp(i,0,end)
+ if(!force&&step===i)return
+ step=i;seek.value=i
+ $("cursor").style.left=i/end*100+"%"
+ const videoEnd=film&&clip.trial.terminated&&i>clip.trial.steps
+ const segment=i>clip.steps?"末帧保持":i?"动作段":"初始姿态"
+ set("phase",videoEnd?segment+" · 实测已定格":segment)
+ set("clock",fmt(i/30)+" / "+fmt(end/30," s"))
+ set("frameLabel",i+" / "+end+" 帧")
+ for(let side=0;side<2;side++){
+  const z=Math.min(...[0,1,2,3].map(n=>point(i,20+4*side+n)[2]))
+  set(side?"right":"left",(side?"右脚":"左脚")+" · "+(touch[i*2+side]?"触地":"离地"))
+  set(side?"hr":"hl",fmt(100*z," cm"))
+ }
+ metrics("geometry",[
+  ["骨盆高度",fmt(point(i,0)[2]," m")],["质心高度",fmt(point(i,19)[2]," m")],
+  ["当前参考帧",[(clip.unstable||[]).includes(i)?"动力学未满足":"",
+   (clip.collision||[]).includes(i)?"碰撞":""].filter(Boolean).join(" · ")||"—"]
+ ])
+ set("videoHelp",videoEnd?"实测于第 "+clip.trial.steps+" 帧终止，右侧定格。":"左侧为参考，右侧为实测。终止后右侧定格。")
+ paint()
+}
+scene.onpointerdown=e=>{
+ drag=[e.clientX,e.clientY,azim,elev]
+ scene.setPointerCapture(e.pointerId)
+}
+scene.onpointermove=e=>{
+ if(!drag)return
+ azim=drag[2]+(e.clientX-drag[0])*.011
+ elev=clamp(drag[3]+(e.clientY-drag[1])*.008,.045,1.48)
+ paint()
+}
+scene.onlostpointercapture=()=>drag=null
+scene.addEventListener("wheel",e=>{
+ e.preventDefault(); zoom=clamp(zoom*Math.exp(-e.deltaY*.001),.45,3.5);paint()
+},{passive:false})
+// Align the camera to the current hip line on request. Keep the camera yaw
+// fixed afterwards so the viewer still sees changes of heading during turns.
+function faceCurrent(offset){
+ const l=point(step,5),r=point(step,12)
+ azim=Math.atan2(r[0]-l[0],l[1]-r[1])+offset
+ elev=.09
+ paint()
+}
+$("front").onclick=()=>faceCurrent(0)
+$("side").onclick=()=>faceCurrent(-Math.PI/2)
+$("reset").onclick=()=>{azim=-.57;elev=.225;zoom=1;paint()}
+$("follow").onchange=$("path").onchange=paint
+new ResizeObserver(()=>{if(clip){drawStrips();paint()}}).observe($("playbar"))
+new ResizeObserver(paint).observe(scene)
+
+function pause(){
+ running=false;video.pause()
+ set("play","播放")
+}
+function advance(dir=1,play=running){
+ const idx=filtered.indexOf(clip)
+ if(filtered.length)select(filtered[(idx+dir+filtered.length)%filtered.length],play)
+}
+function finish(){
+ const repeat=$("repeat").selectedIndex
+ pause();update(end)
+ if(repeat===0){jump(0);start()}
+ else if(repeat===1&&filtered.indexOf(clip)+1<filtered.length)advance(1,true)
+}
+function jump(i){
+ i=clamp(Math.round(i),0,end)
+ progress=i;timer=performance.now()
+ update(i,true)
+ // The reference includes reset pose 0. MP4 frame 0 shows the first control step.
+ if(film&&loaded)video.currentTime=(clip.trial.video_start+Math.max(0,i-1)+.02)/30
+}
+function start(){
+ if(step>=end)jump(0)
+ running=true;timer=performance.now();progress=step
+ set("play","暂停")
+ if(film&&loaded){
+  video.playbackRate=rate()
+  video.play().catch(e=>{
+   if(running&&film&&e.name!=="AbortError"){
+    pause();set("error","无法播放。请检查同目录的 MP4 文件。")
+   }
+  })
+ }
+}
+function mode(showFilm,play){
+ pause()
+ film=showFilm;loaded=false
+ video.hidden=!film;$("videoHelp").hidden=!film
+ scene.hidden=$("hud").hidden=film
+ $("film").setAttribute("aria-pressed",film)
+ $("ref").setAttribute("aria-pressed",!film)
+ set("error","")
+ if(film){
+  const url=encodeURIComponent(clip.trial.video)
+  if(video.getAttribute("src")===url&&video.readyState>=1)loaded=true
+  else video.src=url
+ }
+ jump(film?Math.max(1,step):step)
+ if(play)start()
+}
+video.onloadedmetadata=()=>{
+ if(!film)return
+ loaded=true;jump(step)
+ if(running)start()
+}
+video.onended=()=>{if(film&&running&&!video.seeking)finish()}
+video.onerror=()=>{if(film){pause();set("error","未能读取对应录像，请保持页面与 MP4 在同一目录。")}}
+$("film").onclick=()=>mode(true,true)
+$("ref").onclick=()=>mode(false,running)
+$("speed").onchange=()=>{video.playbackRate=rate()}
+$("prev").onclick=()=>advance(-1)
+$("next").onclick=()=>advance()
+function toggle(){running?pause():start()}
+$("play").onclick=toggle
+video.onclick=toggle
+seek.oninput=()=>{pause();jump(Number(seek.value))}
+$("strips").onclick=e=>{pause();jump(e.offsetX/$("strips").clientWidth*end)}
+window.addEventListener("keydown",e=>{
+ if(e.target.matches("input, select, button, a")||e.metaKey||e.altKey||e.ctrlKey)return
+ if(e.key===" "){e.preventDefault();toggle()}
+ else if(["ArrowRight","ArrowLeft"].includes(e.key)){
+  e.preventDefault();pause();jump(step+(e.key==="ArrowRight"?1:-1))
+ }
+})
+function tick(now){
+ if(running){
+  if(film){
+   if(loaded&&!video.seeking){
+    const n=Math.floor(video.currentTime*30+.001)-clip.trial.video_start
+    if(n>=end)finish()
+    else if(n>=0)update(n+1)
+   }
+  }else{
+   progress+=Math.max(0,now-timer)*.03*rate()
+   timer=now
+   if(progress>=end+1)finish()
+   else update(Math.floor(progress))
+  }
+ }
+ requestAnimationFrame(tick)
+}
+function followLink(){
+ const item=all.find(m=>m.id===location.hash.slice(1).toUpperCase())
+ if(!item)return
+ if(!filtered.includes(item)){
+  $("search").value=""
+  $("filter").value="all"
+  group="全部"
+  for(const b of $("groups").children)b.setAttribute("aria-pressed",b.textContent===group)
+  filter()
+ }
+ select(item)
+}
+window.addEventListener("hashchange",followLink)
+filter()
+followLink()
+requestAnimationFrame(tick)
+</script></html>

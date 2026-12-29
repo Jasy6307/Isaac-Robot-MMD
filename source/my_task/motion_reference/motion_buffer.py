@@ -122,6 +122,8 @@ class DanceMotionReferenceBuffer:
         control_hz: float,
         window_seconds: float,
         device: torch.device | str,
+        *,
+        full_neck_reference: bool = False,
     ) -> None:
         if window_seconds <= 0.0:
             raise ValueError(f"window_seconds must be > 0, got {window_seconds}")
@@ -177,7 +179,10 @@ class DanceMotionReferenceBuffer:
         if all(name in self._runtime_joint_names for name in NECK_JOINTS):
             neck_ids = [self._runtime_joint_names.index(name) for name in NECK_JOINTS]
             if not valid[neck_ids].any():
-                neck = verified_neck_reference(self._h5_path, h5_fps, h5_total_frames)
+                neck = verified_neck_reference(self._h5_path, h5_fps, h5_total_frames,
+                                               full_song=full_neck_reference)
+                if full_neck_reference and (neck is None or h5_total_frames != 5914):
+                    raise ValueError("The full neck reference requires the verified full-song Deep Blue Town H5")
                 if neck is not None:
                     delta[:, neck_ids] = neck[f0] + (neck[f1] - neck[f0]) * alpha[:, None]
                 label = "matched Deep Blue Town track" if neck is not None else "neutral (no neck track)"
@@ -217,6 +222,7 @@ class DanceMotionReferenceBuffer:
         self._root_pos_delta = torch.as_tensor(root_pos_delta_np, dtype=torch.float32)
         self._root_quat_wxyz = torch.as_tensor(q_ref_root_quat_np, dtype=torch.float32)
         self._phase = torch.as_tensor(phase_np, dtype=torch.float32)
+        self._velocity_tables: tuple[torch.Tensor, torch.Tensor] | None = None
         self._on_device = False
 
         # Cache for missing joints log
@@ -258,6 +264,7 @@ class DanceMotionReferenceBuffer:
         obj._h5_fps = float(reference["source_fps"])
         obj._device = torch.device(device)
         obj._on_device = False
+        obj._velocity_tables = None
         steps = max(2, int(round(window_seconds * control_hz)))
         shapes = {"_q_ref_abs": (steps, len(runtime_joint_names)),
                   "_q_ref_rel": (steps, len(runtime_joint_names)),
@@ -346,6 +353,27 @@ class DanceMotionReferenceBuffer:
         idx = self._clamp_steps(steps.to(dtype=torch.long, device=self._device), 0)
         return self._root_quat_wxyz.index_select(0, idx)
 
+    def reference_velocities(self, steps: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return world-frame root link and joint velocities at interior reference steps."""
+        self._to_device()
+        if self._velocity_tables is None:
+            from isaaclab.utils.math import quat_box_minus
+            from source import sim_compat
+
+            # Compute each derivative once so every reset at this frame uses the same value.
+            scale = 0.5 * self._control_hz
+            root = self._root_pos_delta.new_zeros((self._num_steps, 6))
+            joints = torch.zeros_like(self._q_ref_abs)
+            quats = sim_compat.wxyz_to_xyzw(self._root_quat_wxyz)
+            root[1:-1, :3] = (self._root_pos_delta[2:] - self._root_pos_delta[:-2]) * scale
+            root[1:-1, 3:] = quat_box_minus(quats[2:], quats[:-2]) * scale
+            joints[1:-1] = (self._q_ref_abs[2:] - self._q_ref_abs[:-2]) * scale
+            self._velocity_tables = root, joints
+
+        root, joints = self._velocity_tables
+        idx = self._clamp_steps(steps.to(dtype=torch.long, device=self._device))
+        return root.index_select(0, idx), joints.index_select(0, idx)
+
 
 def get_or_create_motion_buffer(
     env: "ManagerBasedRLEnv",
@@ -392,7 +420,9 @@ def get_or_create_motion_buffer(
     if packaged is not None:
         buf = DanceMotionReferenceBuffer.from_reference(packaged, path=abs_path, **kwargs)
     else:
-        buf = DanceMotionReferenceBuffer(h5_path=abs_path, **kwargs)
+        buf = DanceMotionReferenceBuffer(
+            h5_path=abs_path, full_neck_reference=getattr(env.cfg, "full_neck_reference", False), **kwargs
+        )
         if getattr(env.cfg, "jump_reference_shaping", False):
             from source.train_workflow.utils.motion.jump_reference import shape_takeoff_reference
             limits = asset.data.soft_joint_pos_limits.torch[0].detach().cpu()

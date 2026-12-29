@@ -2,8 +2,11 @@
 from isaaclab.utils import configclass
 from isaaclab.managers import RewardTermCfg as RewTerm
 from source.my_task.g1_jump_env_cfg import G1VmdJumpV2EnvCfg
+from source.my_task.g1_train_env_cfg import G1VmdTrainSceneCfg
 from source.my_task.mdp import auto_jump, reference_rewards
+from source.pmx_prototype.training.ppo_defaults import G1_DANCE_TRAIN_ENVS
 from source.train_workflow.utils.reference_objectives import REWARD_VERSION
+from source.train_workflow.utils.quality_selection import SWING_WINDOW_ERROR_LIMIT_M
 
 
 @configclass
@@ -22,6 +25,8 @@ class G1VmdAutoJumpEnvCfg(G1VmdJumpV2EnvCfg):
         "joint_rad": .12, "root_position_m": (.08, .08, .10),
         "yaw_rad": .15, "tilt_rad": .35, "root_velocity_m_s": .5,
         "foot_position_m": .05, "foot_orientation_rad": .35, "foot_velocity_m_s": .5,
+        "swing_shortfall_m": .02, "swing_overshoot_m": .02,
+        "swing_gap_m": SWING_WINDOW_ERROR_LIMIT_M,
     }
 
     def __post_init__(self):
@@ -47,6 +52,8 @@ class G1VmdAutoJumpEnvCfg(G1VmdJumpV2EnvCfg):
         self.rewards.foot_orientation_tracking = RewTerm(func=reference_rewards.foot_orientation, weight=4.)
         self.rewards.foot_velocity_tracking = RewTerm(func=reference_rewards.foot_velocity, weight=4.)
         self.rewards.contact_tracking = RewTerm(func=reference_rewards.contact_tracking, weight=12.)
+        self.rewards.swing_sole_clearance = RewTerm(func=reference_rewards.swing_sole_clearance, weight=-6.)
+        self.rewards.swing_relative_height = RewTerm(func=reference_rewards.swing_relative_height, weight=-4.)
         self.rewards.jump_exploration = RewTerm(func=reference_rewards.jump_exploration, weight=4.)
         self.rewards.terminated_penalty.weight = -150.
         self.rewards.alive.weight = 5.
@@ -55,4 +62,5 @@ class G1VmdAutoJumpEnvCfg(G1VmdJumpV2EnvCfg):
 
 @configclass
 class G1VmdAutoJumpConditionalEnvCfg(G1VmdAutoJumpEnvCfg):
+    scene: G1VmdTrainSceneCfg = G1VmdTrainSceneCfg(num_envs=G1_DANCE_TRAIN_ENVS, env_spacing=2.5)
     auto_jump_exact_residual: bool = True

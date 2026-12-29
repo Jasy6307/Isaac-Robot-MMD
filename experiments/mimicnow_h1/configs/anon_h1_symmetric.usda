@@ -1,0 +1,544 @@
+#usda 1.0
+(
+    defaultPrim = "Anon"
+    metersPerUnit = 1
+    subLayers = [
+        @../../../output/anon_physical_v4_plagenhoef_female_v1/anon_physical.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "Anon"
+{
+    over "Bodies"
+    {
+        over "pelvis"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0, -1.2677078586875723e-7, 0.9315278916358948)
+
+            over "Collider"
+            {
+                double3 xformOp:translate = (0, 0, 0)
+            }
+        }
+
+        over "waist_yaw"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0, -0.011469993740320206, 1.003711679458618)
+        }
+
+        over "waist_roll"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0, -0.011469993740320206, 1.003711679458618)
+        }
+
+        over "waist_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0.012124203, 0.14724809)
+            double3 xformOp:translate = (0, -0.011469993740320206, 1.003711679458618)
+
+            over "Collider"
+            {
+                double height = 0.10549278229493497
+                double radius = 0.095
+                quatf xformOp:orient = (0.9991565, -0.041065093, 0, 0)
+                double3 xformOp:translate = (0, 0.01212420267984271, 0.14724808931350708)
+            }
+        }
+
+        over "head"
+        {
+            point3f physics:centerOfMass = (0, -0.0049137496, 0.100519)
+            float3 physics:diagonalInertia = (0.011278125, 0.019177109, 0.019177109)
+            quatf physics:principalAxes = (-0.017267566, 0.7068959, 0.017267566, -0.7068959)
+            double3 xformOp:translate = (0, 0.012778411619365215, 1.2982078580856322)
+
+            over "Collider"
+            {
+                double height = 0.051278057577333086
+                double radius = 0.075
+                quatf xformOp:orient = (0.9997018, 0.024420027, 0, 0)
+                double3 xformOp:translate = (0, -0.004913749638944864, 0.1005189990997315)
+            }
+        }
+
+        over "neck_yaw"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0, 0.012778411619365215, 1.2982078580856322)
+        }
+
+        over "neck_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0, 0.012778411619365215, 1.2982078580856322)
+        }
+
+        over "left_hip_yaw"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+        }
+
+        over "right_hip_yaw"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+        }
+
+        over "left_hip_roll"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+        }
+
+        over "right_hip_roll"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+        }
+
+        over "left_hip_pitch"
+        {
+            point3f physics:centerOfMass = (0.00016599707, -0.012414912, -0.18959305)
+            float3 physics:diagonalInertia = (0.005903098, 0.07310517, 0.073105395)
+            quatf physics:principalAxes = (0.022832131, 0.70642895, 0.02339654, 0.7070286)
+            double3 xformOp:translate = (0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+
+            over "Collider"
+            {
+                double height = 0.28999896526545355
+                double radius = 0.045
+                quatf xformOp:orient = (0.03269136, 0.99937606, 0.013372181, 0)
+                double3 xformOp:translate = (0.00016599707305431366, -0.012414911569273102, -0.18959305435419083)
+            }
+        }
+
+        over "right_hip_pitch"
+        {
+            point3f physics:centerOfMass = (-0.00016599707, -0.012414912, -0.18959305)
+            float3 physics:diagonalInertia = (0.005903098, 0.07310517, 0.073105395)
+            quatf physics:principalAxes = (-0.022832131, -0.70642895, 0.02339654, 0.7070286)
+            double3 xformOp:translate = (-0.07649727910757065, -1.428775675549332e-7, 0.8821450560092926)
+
+            over "Collider"
+            {
+                double height = 0.28999896526545355
+                double radius = 0.045
+                quatf xformOp:orient = (0.03269136, 0.99937606, -0.013372181, 0)
+                double3 xformOp:translate = (-0.00016599707305431366, -0.012414911569273102, -0.18959305435419083)
+            }
+        }
+
+        over "left_knee_pitch"
+        {
+            point3f physics:centerOfMass = (0.00018101558, 0.01636168, -0.20645432)
+            float3 physics:diagonalInertia = (0.0016599707, 0.03957492, 0.039575018)
+            quatf physics:principalAxes = (-0.70625764, -0.027625414, 0.7068502, 0.028282328)
+            double3 xformOp:translate = (0.07682927325367928, -0.024829966016113758, 0.502958947300911)
+
+            over "Collider"
+            {
+                double height = 0.34420397149332904
+                double radius = 0.035
+                quatf xformOp:orient = (-0.0395348, 0.999157, -0.011058169, 0)
+                double3 xformOp:translate = (0.00018101558089256287, 0.016361678950488567, -0.2064543217420578)
+            }
+        }
+
+        over "right_knee_pitch"
+        {
+            point3f physics:centerOfMass = (-0.00018101558, 0.01636168, -0.20645432)
+            float3 physics:diagonalInertia = (0.0016599707, 0.03957492, 0.039575018)
+            quatf physics:principalAxes = (0.70625764, 0.027625414, 0.7068502, 0.028282328)
+            double3 xformOp:translate = (-0.07682927325367928, -0.024829966016113758, 0.502958947300911)
+
+            over "Collider"
+            {
+                double height = 0.34420397149332904
+                double radius = 0.035
+                quatf xformOp:orient = (-0.0395348, 0.999157, 0.011058169, 0)
+                double3 xformOp:translate = (-0.00018101558089256287, 0.016361678950488567, -0.2064543217420578)
+            }
+        }
+
+        over "left_ankle_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.0771913044154644, 0.007893391884863377, 0.09005030381679535)
+        }
+
+        over "right_ankle_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.0771913044154644, 0.007893391884863377, 0.09005030381679535)
+        }
+
+        over "left_ankle_roll"
+        {
+            point3f physics:centerOfMass = (0, -0.054256678, -0.052050304)
+            double3 xformOp:translate = (0.0771913044154644, 0.007893391884863377, 0.09005030381679535)
+
+            over "Collider"
+            {
+                double3 xformOp:translate = (0, -0.054256678093224764, -0.052050303816795346)
+            }
+        }
+
+        over "right_ankle_roll"
+        {
+            point3f physics:centerOfMass = (0, -0.054256678, -0.052050304)
+            double3 xformOp:translate = (-0.0771913044154644, 0.007893391884863377, 0.09005030381679535)
+
+            over "Collider"
+            {
+                double3 xformOp:translate = (0, -0.054256678093224764, -0.052050303816795346)
+            }
+        }
+
+        over "left_shoulder_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+        }
+
+        over "right_shoulder_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+        }
+
+        over "left_shoulder_roll"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+        }
+
+        over "right_shoulder_roll"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+        }
+
+        over "left_shoulder_yaw"
+        {
+            point3f physics:centerOfMass = (0.087220386, 0.0027527981, -0.062679976)
+            float3 physics:diagonalInertia = (0.000492075, 0.0054407255, 0.005440726)
+            quatf physics:principalAxes = (0.7499055, -0.58612067, 0.23317616, 0.19933176)
+            double3 xformOp:translate = (0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+
+            over "Collider"
+            {
+                double height = 0.16088370826054404
+                double radius = 0.027
+                quatf xformOp:orient = (0.4564071, -0.028068451, 0.88932824, 0)
+                double3 xformOp:translate = (0.08722038008272648, 0.002752798143774271, -0.06267997622489929)
+            }
+        }
+
+        over "right_shoulder_yaw"
+        {
+            point3f physics:centerOfMass = (-0.087220386, 0.0027527981, -0.062679976)
+            float3 physics:diagonalInertia = (0.000492075, 0.0054407255, 0.005440726)
+            quatf physics:principalAxes = (0.7499055, -0.58612067, -0.23317616, -0.19933176)
+            double3 xformOp:translate = (-0.12096745893359184, 0.023779231123626232, 1.2648969082832335)
+
+            over "Collider"
+            {
+                double height = 0.16088370826054404
+                double radius = 0.027
+                quatf xformOp:orient = (-0.4564071, 0.028068451, 0.88932824, 0)
+                double3 xformOp:translate = (-0.08722038008272648, 0.002752798143774271, -0.06267997622489929)
+            }
+        }
+
+        over "left_elbow_flex"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.2954082190990448, 0.029284827411174774, 1.139536955833435)
+        }
+
+        over "right_elbow_flex"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.2954082190990448, 0.029284827411174774, 1.139536955833435)
+        }
+
+        over "left_forearm_twist"
+        {
+            point3f physics:centerOfMass = (0.08332779, -0.0037134606, -0.059144944)
+            float3 physics:diagonalInertia = (0.00020102001, 0.0027492202, 0.0027492202)
+            quatf physics:principalAxes = (0.67585886, 0.67132586, 0.20196557, -0.22747815)
+            double3 xformOp:translate = (0.2954082190990448, 0.029284827411174774, 1.139536955833435)
+
+            over "Collider"
+            {
+                double height = 0.15850364497754657
+                double radius = 0.023
+                quatf xformOp:orient = (0.45911634, 0.039550774, 0.8874953, 0)
+                double3 xformOp:translate = (0.08332779258489609, -0.0037134606391191483, -0.059144943952560425)
+            }
+        }
+
+        over "right_forearm_twist"
+        {
+            point3f physics:centerOfMass = (-0.08332779, -0.0037134606, -0.059144944)
+            float3 physics:diagonalInertia = (0.00020102001, 0.0027492202, 0.0027492202)
+            quatf physics:principalAxes = (0.67585886, 0.67132586, -0.20196557, 0.22747815)
+            double3 xformOp:translate = (-0.2954082190990448, 0.029284827411174774, 1.139536955833435)
+
+            over "Collider"
+            {
+                double height = 0.15850364497754657
+                double radius = 0.023
+                quatf xformOp:orient = (-0.45911634, -0.039550774, 0.8874953, 0)
+                double3 xformOp:translate = (-0.08332779258489609, -0.0037134606391191483, -0.059144943952560425)
+            }
+        }
+
+        over "left_wrist_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.462063804268837, 0.021857906132936478, 1.021247067928314)
+        }
+
+        over "right_wrist_pitch"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.462063804268837, 0.021857906132936478, 1.021247067928314)
+        }
+
+        over "left_wrist_deviation"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (0.462063804268837, 0.021857906132936478, 1.021247067928314)
+        }
+
+        over "right_wrist_deviation"
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            double3 xformOp:translate = (-0.462063804268837, 0.021857906132936478, 1.021247067928314)
+        }
+
+        over "left_hand"
+        {
+            point3f physics:centerOfMass = (0.018332114, -0.00081696134, -0.013011888)
+            float3 physics:diagonalInertia = (0.000059375, 0.00006173689, 0.00006173689)
+            quatf physics:principalAxes = (0.6760291, 0.67115444, 0.20202325, -0.22742692)
+            double3 xformOp:translate = (0.462063804268837, 0.021857906132936478, 1.021247067928314)
+
+            over "Collider"
+            {
+                double height = 0.001
+                double radius = 0.025
+                quatf xformOp:orient = (0.45911634, 0.039550774, 0.8874953, 0)
+                double3 xformOp:translate = (0.018332114368677127, -0.0008169613406062148, -0.013011887669563293)
+            }
+        }
+
+        over "right_hand"
+        {
+            point3f physics:centerOfMass = (-0.018332114, -0.00081696134, -0.013011888)
+            float3 physics:diagonalInertia = (0.000059375, 0.00006173689, 0.00006173689)
+            quatf physics:principalAxes = (0.6760291, 0.67115444, -0.20202325, 0.22742692)
+            double3 xformOp:translate = (-0.462063804268837, 0.021857906132936478, 1.021247067928314)
+
+            over "Collider"
+            {
+                double height = 0.001
+                double radius = 0.025
+                quatf xformOp:orient = (-0.45911634, -0.039550774, 0.8874953, 0)
+                double3 xformOp:translate = (-0.018332114368677127, -0.0008169613406062148, -0.013011887669563293)
+            }
+        }
+    }
+
+    over "Joints"
+    {
+        over "waist_yaw_joint"
+        {
+            point3f physics:localPos0 = (0, -0.011469867, 0.07218379)
+        }
+
+        over "waist_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "waist_pitch_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "neck_yaw_joint"
+        {
+            point3f physics:localPos0 = (0, 0.024248406, 0.29449618)
+        }
+
+        over "neck_pitch_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "head_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_hip_yaw_joint"
+        {
+            point3f physics:localPos0 = (0.07649728, -1.6106782e-8, -0.049382836)
+        }
+
+        over "left_hip_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_hip_pitch_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_knee_pitch_joint"
+        {
+            point3f physics:localPos0 = (0.00033199415, -0.024829824, -0.3791861)
+        }
+
+        over "left_ankle_pitch_joint"
+        {
+            point3f physics:localPos0 = (0.00036203116, 0.03272336, -0.41290864)
+        }
+
+        over "left_ankle_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_shoulder_pitch_joint"
+        {
+            point3f physics:localPos0 = (0.12096746, 0.035249226, 0.26118523)
+        }
+
+        over "left_shoulder_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_shoulder_yaw_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "left_elbow_flex_joint"
+        {
+            point3f physics:localPos0 = (0.17444076, 0.0055055963, -0.12535995)
+        }
+
+        over "left_forearm_twist_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+            quatf physics:localRot0 = (0.9526088, 0, 0.30360013, -0.019061767)
+            quatf physics:localRot1 = (0.9526088, 0, 0.30360013, -0.019061767)
+        }
+
+        over "right_forearm_twist_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+            quatf physics:localRot0 = (0.30419794, 0, 0.95073676, -0.059692737)
+            quatf physics:localRot1 = (0.30419794, 0, 0.95073676, -0.059692737)
+        }
+
+        over "left_wrist_pitch_joint"
+        {
+            point3f physics:localPos0 = (0.16665559, -0.0074269213, -0.11828989)
+            quatf physics:localRot0 = (-0.69118726, 0, 0, 0.7226757)
+            quatf physics:localRot1 = (-0.69118726, 0, 0, 0.7226757)
+        }
+
+        over "right_wrist_pitch_joint"
+        {
+            point3f physics:localPos0 = (-0.16665559, -0.0074269213, -0.11828989)
+            quatf physics:localRot0 = (0.69118726, 0, 0, 0.7226757)
+            quatf physics:localRot1 = (0.69118726, 0, 0, 0.7226757)
+        }
+
+        over "left_wrist_deviation_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+            quatf physics:localRot0 = (0.45942852, 0, 0.8877725, 0.028025717)
+            quatf physics:localRot1 = (0.45942852, 0, 0.8877725, 0.028025717)
+        }
+
+        over "right_wrist_deviation_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+            quatf physics:localRot0 = (0.88821477, 0, 0.4591998, 0.014496285)
+            quatf physics:localRot1 = (0.88821477, 0, 0.4591998, 0.014496285)
+        }
+
+        over "left_hand_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_hip_yaw_joint"
+        {
+            point3f physics:localPos0 = (-0.07649728, -1.6106782e-8, -0.049382836)
+        }
+
+        over "right_hip_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_hip_pitch_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_knee_pitch_joint"
+        {
+            point3f physics:localPos0 = (-0.00033199415, -0.024829824, -0.3791861)
+        }
+
+        over "right_ankle_pitch_joint"
+        {
+            point3f physics:localPos0 = (-0.00036203116, 0.03272336, -0.41290864)
+        }
+
+        over "right_ankle_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_shoulder_pitch_joint"
+        {
+            point3f physics:localPos0 = (-0.12096746, 0.035249226, 0.26118523)
+        }
+
+        over "right_shoulder_roll_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_shoulder_yaw_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+
+        over "right_elbow_flex_joint"
+        {
+            point3f physics:localPos0 = (-0.17444076, 0.0055055963, -0.12535995)
+        }
+
+        over "right_hand_joint"
+        {
+            point3f physics:localPos0 = (0, 0, 0)
+        }
+    }
+}
+

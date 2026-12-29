@@ -7,7 +7,13 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlMLPModelCfg, RslRlPpoAlgorithmCfg
 
-from source.pmx_prototype.training.ppo_defaults import DEFAULT_MINI_BATCHES, DEFAULT_ROLLOUT_STEPS
+from source.pmx_prototype.training.ppo_defaults import (
+    DEFAULT_MINI_BATCHES,
+    DEFAULT_ROLLOUT_STEPS,
+    G1_DANCE_MINI_BATCHES,
+    G1_DANCE_SAVE_INTERVAL,
+    G1_DANCE_ROLLOUT_STEPS,
+)
 from source.train_workflow.task_ids import G1_TRAIN_EXPERIMENT_NAME
 
 
@@ -132,9 +138,13 @@ class G1VmdAutoJumpPPORunnerCfg(G1VmdTrainC1PPORunnerCfg):
 
 @configclass
 class G1VmdAutoJumpConditionalPPORunnerCfg(G1VmdAutoJumpPPORunnerCfg):
+    num_steps_per_env = G1_DANCE_ROLLOUT_STEPS
+
     def __post_init__(self):
         super().__post_init__()
         self.experiment_name = G1_TRAIN_EXPERIMENT_NAME
+        self.algorithm.num_mini_batches = G1_DANCE_MINI_BATCHES
+        self.save_interval = G1_DANCE_SAVE_INTERVAL
         self.actor.class_name="source.train_workflow.utils.exact_phase_policy:ExactPhaseResidualPolicy"
         self.actor.freeze_base=False
         self.actor.freeze_normalization=False

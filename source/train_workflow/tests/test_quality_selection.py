@@ -15,8 +15,15 @@ sys.path.insert(0,str(ROOT))
 from source.train_workflow.utils.quality_selection import (
     TRACE_FIELDS,INDEX,generic_profile,assess_trace,calibrate_profile,QualitySelection,resolve_profile,continuous_coverage,
     validate_profile)
-from source.train_workflow.utils.auto_jump_training import _train_auto_impl,train_auto,first_probe_done
-from source.train_workflow.utils.dance_curriculum import AdaptiveCurriculum, curriculum_stage
+from source.train_workflow.utils.auto_jump_training import AutoJumpController,_train_auto_impl,train_auto,first_probe_done
+from source.train_workflow.utils.dance_curriculum import (
+    DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL,
+    DEFAULT_ADAPTIVE_FULL_ACCEPTANCE_INTERVAL,
+    DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL,
+    REFERENCE_VELOCITY_ACCEPTANCE_SCOPE,
+    AdaptiveCurriculum,
+    curriculum_stage,
+)
 
 
 def record(passed=True,seed=42,kind="full",score=.5):
@@ -24,6 +31,12 @@ def record(passed=True,seed=42,kind="full",score=.5):
                 acceptance_passed=passed,acceptance_score=score if passed else None,
                 results=[dict(acceptance=dict(windows=[dict(start_s=0.,end_s=1.)]))])
 
+
+def clip_record(qualified, tested, strict=None, *, reference_velocity=True):
+    return dict(kind="coverage", completed=tested, quality_completed=qualified, tested=tested,
+                acceptance_completed=qualified if strict is None else strict,
+                acceptance_scope=(REFERENCE_VELOCITY_ACCEPTANCE_SCOPE if reference_velocity
+                                  else "zero_velocity_reset_diagnostic"))
 
 class GateTests(unittest.TestCase):
     def setUp(self):
@@ -142,6 +155,21 @@ class GateTests(unittest.TestCase):
         report=dict(self.report, tail_only=True, tail_start_seconds=.3, episode_duration_s=1.5)
         self.assertTrue(assess_trace(trace,report,generic_profile(report),full=True)["passed"])
 
+    def test_focused_trace_checks_the_original_clock_and_only_local_flight_events(self):
+        outside = dict(id=1, flight_reward=True,
+                       phases=[[1.8, 1.9], [1.9, 2.], [2., 2.2], [2.2, 2.4]])
+        report = dict(self.report, focus_window_s=[.3, 1.5], episode_duration_s=1.2,
+                      events=[*self.report["events"], outside])
+        profile = generic_profile(report)
+        trace = self.trace[9:45].copy()
+        result = assess_trace(trace, report, profile, full=True)
+        self.assertTrue(result["passed"])
+        self.assertEqual([event["id"] for event in result["events"]], [0])
+        self.assertFalse(assess_trace(trace[:-2], report, profile, full=True)["passed"])
+        trace[21:27, INDEX["contact_left"]] = 1.
+        self.assertIn("missed_sustained_flight", [
+            failure["check"] for failure in assess_trace(trace, report, profile, full=True)["failures"]])
+
     def test_end_hold_requires_full_trace_and_checks_tail_quality(self):
         report = dict(self.report, end_hold_seconds=2., episode_duration_s=5.)
         profile = generic_profile(report)
@@ -203,6 +231,43 @@ class GateTests(unittest.TestCase):
         self.assertEqual(r["metrics"]["support_speed_p95"],0.)
         self.assertTrue(any(f["check"]=="support_speed_window" for f in r["failures"]))
 
+    def test_support_overspeed_counts_only_required_frames_without_affecting_acceptance(self):
+        trace = np.tile(self.trace[:1], (60, 1))
+        trace[:, INDEX["seconds"]] = np.arange(60) / 30.
+        trace[:10, INDEX["required"]] = 0.
+        trace[:12, INDEX["support_speed"]] = 1.2
+        trace[12, INDEX["support_speed"]] = .8
+        report = dict(self.report, events=[], duration_s=2.)
+        profile = generic_profile(report)
+        baseline = assess_trace(trace, report, profile)
+        measured = assess_trace(trace, report, profile, measure_support_overspeed=True)
+        self.assertAlmostEqual(measured["windows"][0]["support_overspeed_fraction"], .10)
+        for window in measured["windows"]:
+            window.pop("support_overspeed_fraction", None)
+        self.assertEqual(measured, baseline)
+
+    def test_short_practice_locates_reset_and_window_losses_without_changing_the_gate(self):
+        trace = np.tile(self.trace[:1], (60, 1))
+        trace[:, INDEX["seconds"]] = np.arange(60) / 30.
+        trace[:, INDEX["swing_required"]] = 1.
+        trace[:12, INDEX["swing_error"]] = .10
+        trace[:14, INDEX["swing_early_contact"]] = 1.
+        trace[:8, INDEX["support_speed"]] = 1.2
+        report = dict(self.report, events=[], duration_s=2.)
+        profile = generic_profile(report)
+        baseline = assess_trace(trace, report, profile)
+        measured = assess_trace(trace, report, profile, short_practice=True)
+        reset = measured.pop("reset_metrics")
+        self.assertAlmostEqual(reset["swing_error_window_m"], .08)
+        self.assertAlmostEqual(reset["swing_early_contact_s"], 14 / 30.)
+        self.assertAlmostEqual(reset["support_speed_p95"], 1.2)
+        self.assertAlmostEqual(measured["windows"][0]["swing_height_failure_s"], .4)
+        for window in measured["windows"]:
+            window.pop("support_overspeed_fraction", None)
+            window.pop("swing_height_failure_s", None)
+            window.pop("swing_early_contact_s", None)
+        self.assertEqual(measured, baseline)
+
     def test_baseline_closing_distance_is_enforced_only_for_closing_jumps(self):
         r=assess_trace(self.trace,self.report,self.profile,full=True)
         profile=calibrate_profile(self.report,[dict(results=[dict(completed=True,quality=dict(passed=True),acceptance=r)])],[])
@@ -258,20 +323,25 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(changed.best,s.best)
         self.assertEqual(changed.history[:-1],s.history)
         self.assertEqual(changed.history[-1]["event"],"validation_interval_changed")
-        with self.assertRaises(ValueError):QualitySelection(s.profile,patience=4,interval=200,state=s.state_dict())
 
-    def test_changed_interval_resets_streak_without_mutating_saved_evidence(self):
-        s=self.make();seeds=[42,43,44]
-        for iteration in (400,800,1200):
+    def test_new_confirmation_schedule_preserves_best_and_restarts_the_streak(self):
+        s=QualitySelection(self.make().profile, interval=100, patience=3)
+        seeds=[42,43,44]
+        for iteration in (100,200,300):
             s.screen(iteration,record(kind="coverage"),record())
             s.confirm(iteration,[record(seed=i) for i in seeds],seeds,"best.pt")
         state=s.state_dict();old=copy.deepcopy(state)
-        changed=QualitySelection(s.profile,interval=500,state=state)
+        changed=QualitySelection(s.profile,interval=200,patience=2,state=state)
         self.assertTrue(s.manual_review_ready)
         self.assertFalse(changed.manual_review_ready)
         self.assertEqual(changed.streak,0)
         self.assertEqual(changed.best,s.best)
         self.assertEqual(state,old)
+        self.assertEqual(changed.history[-1]["previous_patience"],3)
+        for iteration, ready in ((400, False), (600, True)):
+            changed.screen(iteration,record(kind="coverage"),record())
+            changed.confirm(iteration,[record(seed=i) for i in seeds],seeds,"current.pt")
+            self.assertEqual(changed.manual_review_ready,ready)
         profile=copy.deepcopy(s.profile);profile["limits"]["leg_p95"]*=2
         with self.assertRaises(ValueError):QualitySelection(profile,interval=500,state=state)
 
@@ -302,19 +372,36 @@ class SelectionTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def run_workflow(self,directory,passes,scores,early=True,resume_checkpoint=None,interrupt_at=None,
-                     iterations=8,probe_interval=2,start_fraction=0.2,clip_counts=None):
+                     iterations=8,probe_interval=2,start_fraction=0.2,clip_counts=None,sampling_interval=None,
+                     long_probe_interval=None,full_probe_interval=None,duration_s=1.,short_strict_fraction=None,
+                     focus_window=None,init_full_completed=None,confirmation_interval=None):
         resumed=json.loads(Path(resume_checkpoint).read_text()) if resume_checkpoint else None
-        report=dict(source_sha256="fixture",duration_s=1.,control_hz=30.,events=[])
+        long_probe_interval = long_probe_interval or probe_interval
+        full_probe_interval = full_probe_interval or probe_interval
+        adaptive_iteration_limit = 20 * max(probe_interval, long_probe_interval, full_probe_interval)
+        report=dict(source_sha256="fixture",duration_s=duration_s,control_hz=30.,events=[])
+        if focus_window:
+            report.update(focus_window_s=focus_window, episode_duration_s=focus_window[1]-focus_window[0])
         progress=NS(set_block=lambda **k:None,status=lambda *a:None,checkpoint_saved=lambda *a:None,
             quality_checked=lambda *a:None,finish=lambda passed:setattr(progress,"passed",passed),
             begin_overhead=lambda *a,**k:None,end_overhead=lambda *a,**k:None,record_overhead=lambda *a,**k:None,
-             emit=lambda *a,**k:None,exports=[],checks=[],clip_checks=[],curriculum_checked=lambda state:None)
+             emit=lambda *a,**k:None,exports=[],checks=[],clip_checks=[],clip_velocity_starts=[],sampling_updates=[],
+             short_practice_updates=[],
+             curriculum_checked=lambda state:None)
         class Controller:
+            reference_velocity_start = AutoJumpController.reference_velocity_start
+
             def __init__(self,env,report,log):
                 self.env=env;self.report=report;self.stage="short";self.progress=0.
-                self.selection=None;self.adaptive_curriculum=None
-            def configure(self,p):self.progress=p;self.stage=curriculum_stage(p);self.env._auto_jump_strength=1.
-            def update(self):pass
+                self.selection=None;self.adaptive_curriculum=None;self.probe=None
+            def configure(self, progress):
+                self.progress = progress
+                self.stage = self.adaptive_curriculum.stage if self.adaptive_curriculum else curriculum_stage(progress)
+                self.env._auto_jump_strength = 1.
+            def update(self):
+                progress.sampling_updates.append(runner.current_learning_iteration + 1)
+            def update_short_clip_practice(self, record, interval):
+                progress.short_practice_updates.append((runner.current_learning_iteration + 1, interval))
             def load_state_dict(self,state):self.progress=state["progress"]
             def save_report(self,i):pass
             def state_dict(self):
@@ -323,10 +410,13 @@ class WorkflowTests(unittest.TestCase):
                 return result
             def validate(self,runner,wrapped,full=False,seed=42,**kwargs):
                 iteration=runner.current_learning_iteration+1
+                reference_velocity = kwargs.get("reference_velocity_start", False)
                 if "clip_seconds" in kwargs:
                     progress.clip_checks.append((iteration,self.stage,kwargs["clip_seconds"]))
-                    qualified,tested=clip_counts[iteration]
-                    return dict(kind="coverage",completed=tested,quality_completed=qualified,tested=tested)
+                    progress.clip_velocity_starts.append(reference_velocity)
+                    return clip_record(*clip_counts[iteration], reference_velocity=reference_velocity)
+                if reference_velocity:
+                    raise AssertionError("The full check and the reset diagnostic must keep their previous initialization")
                 progress.checks.append((iteration,full,seed))
                 kind="full" if full else "coverage"
                 passed=passes.get((iteration,kind,seed),passes.get((iteration,kind),passes.get(iteration,False)))
@@ -336,10 +426,10 @@ class WorkflowTests(unittest.TestCase):
         class Runner:
             current_learning_iteration=0
             def __init__(self):
-                self.current_learning_iteration=resumed["iteration"] if resumed else 0
+                self.current_learning_iteration=resumed["iteration"] if resumed else (init_full_completed or 0)
                 self.alg=NS(learning_rate=1.e-4,configure_learning_rate=lambda *a,**k:{})
             def learn(self,num_learning_iterations,**kwargs):
-                if iterations is None and self.current_learning_iteration+num_learning_iterations>24:
+                if iterations is None and self.current_learning_iteration+num_learning_iterations>adaptive_iteration_limit:
                     raise AssertionError("Adaptive training did not stop at the expected acceptance point")
                 if interrupt_at and self.current_learning_iteration<interrupt_at<=self.current_learning_iteration+num_learning_iterations:
                     raise KeyboardInterrupt()
@@ -351,24 +441,62 @@ class WorkflowTests(unittest.TestCase):
         wrapped=NS(unwrapped=env)
         cfg=NS(actions=NS(joint_pos=NS(motion_h5_path="unused",motion_window_seconds=1.)),
                events=NS(reset_robot_joints=NS(params={})))
+        if focus_window:
+            cfg.events.reset_robot_joints.params["reference_velocity_start"] = True
         args=NS(resume=bool(resumed),auto_jump_repair=False,auto_jump_check_starts=None,
+            init_full_course=init_full_completed is not None,
             auto_jump_interval=probe_interval,auto_jump_probe_start_fraction=start_fraction,
-            auto_quality_patience=2,auto_quality_early_stop=early,auto_validation_record=False,
+            auto_long_validation_interval=long_probe_interval,auto_full_validation_interval=full_probe_interval,
+            full_confirmation_interval=confirmation_interval or full_probe_interval,
+            auto_jump_sampling_interval=sampling_interval or probe_interval,
+            auto_short_strict_pass_fraction=short_strict_fraction,
+            auto_quality_early_stop=early,auto_validation_record=False,
             seed=42,task="fixture",dance="fixture")
+        if iterations is not None:
+            args.auto_quality_patience=2
         def save_bundle(path,checkpoint_path,**kwargs):
             progress.exports.append(dict(iteration=json.loads(Path(checkpoint_path).read_text())["iteration"],
                 live_params=copy.deepcopy(cfg.events.reset_robot_joints.params),export_params=kwargs["env_cfg"].events.reset_robot_joints.params))
             Path(path).parent.mkdir(parents=True,exist_ok=True);Path(path).write_bytes(Path(checkpoint_path).read_bytes())
         modules={"source.my_task.motion_reference":NS(get_or_create_motion_buffer=lambda *a:NS(num_steps=30,export_reference=lambda:{}))}
+        runner = Runner()
         with patch.dict(sys.modules,modules),patch("source.train_workflow.utils.auto_jump_training.AutoJumpController",Controller),\
                 patch("source.train_workflow.utils.deployment.save_bundle",save_bundle):
             try:
-                _train_auto_impl(Runner(),wrapped,cfg,NS(max_iterations=iterations),report,directory,args,
+                _train_auto_impl(runner,wrapped,cfg,NS(max_iterations=iterations),report,directory,args,
                                  resumed["infos"] if resumed else None,progress)
             except KeyboardInterrupt:
                 if interrupt_at is None:raise
                 progress.interrupted=True
         return report,progress
+
+    def test_full_consolidation_resume_preserves_due_iteration(self):
+        settings = dict(iterations=None, probe_interval=125, full_probe_interval=750,
+                        confirmation_interval=250, sampling_interval=125, duration_s=90., start_fraction=0.)
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as first, tempfile.TemporaryDirectory(dir=ROOT/"output") as second:
+            self.run_workflow(first, {1750: True}, {}, init_full_completed=1000, interrupt_at=1876, **settings)
+            _, progress = self.run_workflow(second, {2000: True}, {},
+                resume_checkpoint=Path(first)/"model_1874.pt", **settings)
+            self.assertEqual([n for n,full,seed in progress.checks if full and seed==42], [2000])
+            self.assertTrue(progress.passed)
+
+    def test_full_consolidation_reanchors_after_failed_confirmation(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
+            _,progress=self.run_workflow(directory,{1750:True,2000:False,2750:True,3000:True},{},
+                iterations=None,probe_interval=125,full_probe_interval=750,confirmation_interval=250,
+                sampling_interval=125,init_full_completed=1000,duration_s=90.,start_fraction=0.)
+            self.assertEqual([n for n,full,seed in progress.checks if full and seed==42],
+                             [1750,2000,2750,3000])
+            self.assertTrue(progress.passed)
+
+    def test_full_weight_restart_requires_two_new_checks(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
+            _,progress=self.run_workflow(directory,{25000:True,27000:True},{},
+                iterations=None,probe_interval=500,full_probe_interval=2000,
+                sampling_interval=250,init_full_completed=23000,duration_s=90.,start_fraction=0.)
+            self.assertEqual(progress.clip_checks,[])
+            self.assertEqual({n for n,full,seed in progress.checks if full},{25000,27000})
+            self.assertTrue(progress.passed)
 
     def test_full_validation_starts_at_twenty_percent_and_stays_on_the_probe_grid(self):
         self.assertEqual(first_probe_done(10000,500,start_fraction=.2),2000)
@@ -379,6 +507,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(first_probe_done(1000,500,start=2334),166)
         self.assertEqual(first_probe_done(1000,500,start=3668),332)
         self.assertEqual(first_probe_done(None,500,start=2334),166)
+        self.assertEqual(first_probe_done(None, DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL), 125)
+        self.assertEqual(first_probe_done(None, DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL, start=2091), 34)
         self.assertIsNone(first_probe_done(10000,0))
         with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
             _,progress=self.run_workflow(directory,{6:True,8:True,10:True},{6:1.,8:1.,10:1.},
@@ -386,44 +516,337 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(sorted({item[0] for item in progress.checks}),[6,8,10])
 
     def test_adaptive_curriculum_switches_on_clip_quality_and_stops_on_consecutive_full_passes(self):
-        clips={2:(9,10),4:(8,10),6:(9,10),8:(9,10),10:(18,20),12:(19,20),14:(19,20)}
-        passes={16:True,18:True,(18,"full",43):False,20:True,22:True}
+        clips = {
+            125: (18, 20, 14), 250: (18, 20, 13), 375: (17, 20, 14),
+            500: (18, 20, 14), 625: (18, 20, 14),
+            1125: (19, 20, 15), 1625: (19, 20, 15),
+        }
+        passes = {2375: True, 3125: True, (3125, "full", 43): False, 3875: True, 4625: True}
         with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
-            report,progress=self.run_workflow(directory,passes,{},iterations=None,start_fraction=0.,clip_counts=clips)
-            self.assertEqual(progress.clip_checks,[(i,"short",3.) for i in (2,4,6,8)]+
-                             [(i,"long",12.) for i in (10,12,14)])
-            self.assertEqual([i for i,full,seed in progress.checks if full and seed==42],[16,18,20,22])
-            self.assertEqual(report["last_validation"]["actual_learning_iterations"],22)
+            report,progress=self.run_workflow(directory,passes,{},iterations=None,start_fraction=0.,
+                clip_counts=clips,probe_interval=DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL,sampling_interval=125,
+                long_probe_interval=DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL,
+                full_probe_interval=DEFAULT_ADAPTIVE_FULL_ACCEPTANCE_INTERVAL)
+            self.assertEqual(progress.clip_checks,[(i,"short",3.) for i in range(125,626,125)]+
+                             [(i,"long",12.) for i in (1125,1625)])
+            self.assertEqual(progress.short_practice_updates, [(i, 125) for i in range(125, 626, 125)])
+            self.assertEqual(progress.sampling_updates, list(range(125,4626,125)))
+            self.assertEqual([i for i,full,seed in progress.checks if full and seed==42],[2375,3125,3875,4625])
+            self.assertEqual(report["last_validation"]["actual_learning_iterations"],4625)
             self.assertEqual(report["last_validation"]["stop_reason"],"quality_accepted")
-            self.assertEqual(report["last_validation"]["selected_completed_iterations"],16)
-            final=json.loads((Path(directory)/"model_21.pt").read_text())["infos"]["auto_curriculum"]
+            self.assertEqual(report["last_validation"]["selected_completed_iterations"],2375)
+            final=json.loads((Path(directory)/"model_4624.pt").read_text())["infos"]["auto_curriculum"]
             self.assertEqual(final["progress"],1.)
+            self.assertEqual(final["adaptive_curriculum"]["long_probe_anchor"],625)
+            self.assertEqual(final["adaptive_curriculum"]["full_probe_anchor"],1625)
             self.assertEqual(final["adaptive_curriculum"]["transitions"],
-                             [dict(iteration=8,from_stage="short",to_stage="long"),
-                              dict(iteration=14,from_stage="long",to_stage="full")])
+                             [dict(iteration=625,from_stage="short",to_stage="long"),
+                              dict(iteration=1625,from_stage="long",to_stage="full")])
             self.assertTrue((Path(directory)/"last_checkpoint_validation.json").is_file())
             self.assertTrue(progress.passed)
+
+    def test_independent_short_and_full_intervals_keep_the_default_long_schedule(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
+            report, progress = self.run_workflow(directory, {2500: True, 3500: True}, {},
+                iterations=None, start_fraction=0., duration_s=2722/30., sampling_interval=125,
+                probe_interval=250, long_probe_interval=DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL,
+                full_probe_interval=1000, clip_counts={250: (90, 100, 70), 500: (90, 100, 70),
+                                                      1000: (95, 100, 75), 1500: (95, 100, 75)})
+            self.assertEqual(progress.clip_checks, [(250, "short", 5.), (500, "short", 5.),
+                                                    (1000, "long", 20.), (1500, "long", 20.)])
+            self.assertEqual([i for i, full, seed in progress.checks if full and seed == 42], [2500, 3500])
+            self.assertEqual(progress.sampling_updates, list(range(125, 3501, 125)))
+            self.assertEqual(report["last_validation"]["stop_reason"], "quality_accepted")
+
+    def test_manual_long_handoff_resets_streak_and_anchors_at_resume(self):
+        course = AdaptiveCurriculum(0., 500, duration_s=90., full_interval=750)
+        course.check_clips(12000, clip_record(145, 152, 107))
+        course.start_long_course(12001)
+        self.assertIsNone(course.latest)
+        self.assertEqual(course.transitions[-1]["reason"], "manual")
+        restored = AdaptiveCurriculum(course.progress, 500, course.state_dict(),
+                                      duration_s=90., full_interval=750)
+        self.assertEqual(restored.next_probe(12001), 12501)
+        restored.check_clips(12501, clip_record(114, 120, 90))
+        self.assertEqual(restored.stage, "long")
+        self.assertEqual(restored.latest["streak"], 1)
+        restored.check_clips(13001, clip_record(114, 120, 90))
+        self.assertEqual(restored.stage, "full")
+        self.assertEqual(restored.next_probe(13001), 13751)
+
+    def test_long_streak_restarts_when_either_gate_fails(self):
+        course = AdaptiveCurriculum(.55, 500, duration_s=90.)
+        for iteration, ordinary, strict, expected in (
+                (500, 95, 75, 1), (1000, 95, 74, 0), (1500, 95, 75, 1),
+                (2000, 94, 75, 0), (2500, 95, 75, 1), (3000, 95, 75, 2)):
+            self.assertEqual(course.stage, "long")
+            self.assertEqual(course.next_probe(iteration - 500), iteration)
+            course.check_clips(iteration, clip_record(ordinary, 100, strict))
+            self.assertEqual(course.latest["streak"], expected)
+        self.assertEqual(course.stage, "full")
+
+    def test_focused_baseline_does_not_count_toward_consecutive_checks(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
+            report, progress = self.run_workflow(directory, {0: True, 2: True, 4: True}, {},
+                focus_window=[134.5, 139.5], duration_s=197.13, iterations=None,
+                start_fraction=0., full_probe_interval=1000)
+            self.assertEqual(progress.checks, [(i, True, seed) for i in (0, 2, 4) for seed in (42, 43, 44)])
+            self.assertEqual(report["last_validation"]["actual_learning_iterations"], 4)
+            self.assertEqual(report["last_validation"]["stop_reason"], "quality_accepted")
+            self.assertTrue((Path(directory)/"focus_baseline.json").is_file())
+            self.assertEqual(progress.exports[-1]["export_params"], dict(
+                segment_seconds=5., random_start=False, motion_start_seconds=134.5, reference_velocity_start=True))
 
     def test_adaptive_resume_restores_the_saved_clip_streak(self):
         with tempfile.TemporaryDirectory(dir=ROOT/"output") as first, tempfile.TemporaryDirectory(dir=ROOT/"output") as second:
             _,progress=self.run_workflow(first,{}, {},iterations=None,start_fraction=0.,clip_counts={2:(9,10)},interrupt_at=3)
             self.assertTrue(progress.interrupted)
             report,progress=self.run_workflow(second,{10:True,12:True},{},iterations=None,start_fraction=0.,
-                clip_counts={4:(9,10),6:(19,20),8:(19,20)},resume_checkpoint=Path(first)/"model_1.pt")
-            self.assertEqual(progress.clip_checks,[(4,"short",3.),(6,"long",12.),(8,"long",12.)])
+                clip_counts={4:(9,10),6:(19,20),8:(19,20)},
+                resume_checkpoint=Path(first)/"model_1.pt",sampling_interval=5)
+            self.assertEqual(progress.clip_checks,[(4,"short",3.)]+
+                             [(i,"long",12.) for i in (6,8)])
+            self.assertEqual(progress.sampling_updates, [5, 10])
+            self.assertEqual([i for i,full,seed in progress.checks if full and seed==42],[10,12])
             self.assertEqual(report["last_validation"]["actual_learning_iterations"],10)
             self.assertEqual(report["last_validation"]["stop_reason"],"quality_accepted")
 
+    def test_adaptive_resume_uses_the_current_short_schedule_and_strict_default(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as first, tempfile.TemporaryDirectory(dir=ROOT/"output") as second:
+            settings = dict(iterations=None, start_fraction=0., long_probe_interval=1000, full_probe_interval=1000,
+                            duration_s=90., sampling_interval=250)
+            _, progress = self.run_workflow(first, {}, {}, probe_interval=200, short_strict_fraction=.75,
+                                          clip_counts={200: (145, 152, 116)}, interrupt_at=201, **settings)
+            self.assertTrue(progress.interrupted)
+            legacy = Path(first)/"model_199.pt"
+            before = json.loads(legacy.read_text())["infos"]["auto_curriculum"]["adaptive_curriculum"]["latest"]
+            self.assertEqual((before["strict_required_fraction"], before["streak"]), (.75, 1))
+            clips = {250: (145, 152, 106), 375: (145, 152, 107), 500: (145, 152, 107),
+                     1500: (119, 123), 2500: (119, 123)}
+            _, progress = self.run_workflow(second, {3500: True, 4500: True}, {},
+                                          probe_interval=DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL,
+                                          resume_checkpoint=legacy, clip_counts=clips, **settings)
+            self.assertEqual(progress.clip_checks[:3], [(i, "short", 5.) for i in (250, 375, 500)])
+            self.assertEqual(progress.clip_checks[3:], [(i, "long", 20.) for i in (1500, 2500)])
+            for iteration, streak in ((250, 0), (375, 1), (500, 2)):
+                saved = json.loads((Path(second)/f"model_{iteration-1}.pt").read_text())
+                latest = saved["infos"]["auto_curriculum"]["adaptive_curriculum"]["latest"]
+                self.assertEqual((latest["required_fraction"], latest["strict_required_fraction"], latest["streak"]),
+                                 (.90, .70, streak))
+
+    def test_adaptive_duration_modes_at_both_boundaries(self):
+        for duration, short, long, extended in ((60., 3., 12., False), (60. + 1/30., 5., 20., False),
+                                                (180., 5., 20., False), (180. + 1/30., 5., 20., True)):
+            with self.subTest(duration=duration), tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:
+                checks = [(i, "short", short) for i in (200, 400)]
+                checks += [(i, "long", long) for i in (1400, 2400)]
+                if extended:
+                    checks += [(i, "extended", 60.) for i in (2650, 2900, 3150)]
+                full_start = checks[-1][0]
+                passes = {full_start + 1000: True, full_start + 2000: True}
+                report, progress = self.run_workflow(directory, passes, {}, iterations=None, start_fraction=0.,
+                    duration_s=duration, probe_interval=200, long_probe_interval=1000, full_probe_interval=1000,
+                    clip_counts={i: (95, 100) for i, _, _ in checks}, sampling_interval=250)
+                self.assertEqual(progress.clip_checks, checks)
+                self.assertEqual(progress.clip_velocity_starts, [True] * len(checks))
+                self.assertEqual([i for i, full, seed in progress.checks if full and seed == 42], list(passes))
+                self.assertEqual(report["last_validation"]["actual_learning_iterations"], full_start + 2000)
+                self.assertEqual(report["last_validation"]["stop_reason"], "quality_accepted")
+
+    def test_extended_stage_resume_restores_schedule_and_requires_three_new_passes_after_failure(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"output") as first, tempfile.TemporaryDirectory(dir=ROOT/"output") as second:
+            settings = dict(iterations=None, start_fraction=0., duration_s=197.13333333333333,
+                            probe_interval=200, long_probe_interval=1000, full_probe_interval=1000, sampling_interval=250)
+            clips = {i: (95, 100) for i in (200, 400, 1400, 2400, 2650)}
+            _, progress = self.run_workflow(first, {}, {}, clip_counts=clips, interrupt_at=2651, **settings)
+            self.assertTrue(progress.interrupted)
+            checkpoint = Path(first)/"model_2649.pt"
+            saved = json.loads(checkpoint.read_text())["infos"]["auto_curriculum"]["adaptive_curriculum"]
+            self.assertEqual((saved["stage"], saved["extended_probe_anchor"], saved["latest"]["streak"]),
+                             ("extended", 2400, 1))
+            self.assertEqual((saved["long_interval"], saved["extended_interval"]), (1000, 250))
+            self.assertEqual(saved["latest"]["acceptance_scope"], REFERENCE_VELOCITY_ACCEPTANCE_SCOPE)
+            legacy = copy.deepcopy(saved)
+            legacy["long_interval"] = legacy.pop("extended_interval")
+            resumed = AdaptiveCurriculum(saved["progress"], 200, legacy, duration_s=settings["duration_s"])
+            self.assertEqual(resumed.latest["streak"], 1)
+            self.assertEqual(resumed.next_probe(2651), 2900)
+            del legacy["latest"]["acceptance_scope"]
+            migrated = AdaptiveCurriculum(saved["progress"], 200, legacy, duration_s=settings["duration_s"],
+                                          long_interval=1000, full_interval=1000)
+            self.assertIsNone(migrated.latest)
+            self.assertEqual(migrated.next_probe(2650), 2900)
+            with self.assertRaisesRegex(ValueError, "reference-velocity"):
+                migrated.check_clips(2900, clip_record(95, 100, reference_velocity=False))
+            repeated = (2900, 3150, 3400, 3650, 3900)
+            report, progress = self.run_workflow(second, {4900: True, 5900: True}, {}, resume_checkpoint=checkpoint,
+                clip_counts={i: (94 if i == 3150 else 95, 100) for i in repeated}, **settings)
+            self.assertEqual(progress.clip_checks, [(i, "extended", 60.) for i in repeated])
+            self.assertEqual([i for i, full, seed in progress.checks if full and seed == 42], [4900, 5900])
+            self.assertEqual(report["last_validation"]["actual_learning_iterations"], 3250)
+            self.assertEqual(report["last_validation"]["stop_reason"], "quality_accepted")
+
     def test_clip_streak_restarts_on_new_interval_and_empty_checks_fail(self):
-        valid=dict(kind="coverage",completed=10,quality_completed=9,tested=10)
-        before=AdaptiveCurriculum(0.,500)
-        before.check_clips(500,valid)
-        after=AdaptiveCurriculum(before.progress,250,before.state_dict())
-        after.check_clips(750,valid)
+        valid = clip_record(9, 10)
+        before=AdaptiveCurriculum(0.,100)
+        before.check_clips(100,valid)
+        saved = before.state_dict()
+        saved["latest"] = dict(saved["latest"], required_streak=4)
+        restored = AdaptiveCurriculum(before.progress, 100, saved)
+        self.assertEqual((restored.latest["streak"], restored.latest["required_streak"]), (1, 2))
+        after=AdaptiveCurriculum(before.progress,DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL,saved)
+        self.assertIsNone(after.latest)
+        after.check_clips(250,valid)
         self.assertEqual(after.stage,"short")
         self.assertEqual(after.latest["streak"],1)
-        after.check_clips(1000,dict(kind="coverage",completed=0,quality_completed=0,tested=0))
+        after.check_clips(500, clip_record(0, 0))
         self.assertEqual(after.latest["streak"],0)
+
+    def test_four_pass_checkpoint_records_the_new_two_pass_gate(self):
+        record = clip_record(146, 152, 115)
+        course = AdaptiveCurriculum(0., 200, duration_s=90., short_strict_fraction=.75)
+        course.check_clips(5000, record)
+        saved = course.state_dict()
+        saved["latest"] = dict(saved["latest"], iteration=5400, streak=3, required_streak=4)
+        restored = AdaptiveCurriculum(saved["progress"], 200, saved, duration_s=90., long_interval=500)
+        self.assertEqual(restored.stage, "short")
+        restored.check_clips(5600, record)
+        self.assertEqual((restored.latest["streak"], restored.latest["required_streak"]), (2, 2))
+        self.assertEqual(restored.stage, "long")
+
+    def test_saved_short_validations_cut_at_the_resumed_checkpoint(self):
+        previous = AdaptiveCurriculum(0., 250, duration_s=197., short_strict_fraction=.70)
+        records = [dict(clip_record(298, 331, strict), stage="short", seed=42, episode_seconds=5., iteration=iteration-1)
+                   for iteration, strict in ((14000, 216), (14250, 220))]
+        for row in records:
+            previous.check_clips(row["iteration"] + 1, row)
+        saved = previous.state_dict()
+        self.assertEqual(previous.stage, "short")
+        restored = AdaptiveCurriculum(saved["progress"], 250, saved, duration_s=197.,
+                                      long_interval=500, short_strict_fraction=.65)
+        with self.assertRaisesRegex(ValueError, "two consecutive"):
+            restored.recheck_short_history(saved, records[-1:], 14251, 42)
+        with self.assertRaisesRegex(ValueError, "both active gates"):
+            restored.recheck_short_history(saved, [dict(records[0], quality_completed=297), records[1]], 14251, 42)
+        self.assertEqual(restored.recheck_short_history(saved, records, 14251, 42), [14000, 14250])
+        self.assertEqual(restored.stage, "long")
+        self.assertEqual(restored.latest["iteration"], 14250)
+        self.assertEqual(restored.latest["streak"], 2)
+        self.assertEqual(restored.transitions[-1]["iteration"], 14251)
+        self.assertEqual(restored.next_probe(14251), 14751)
+
+    def test_clip_pass_requires_both_gates_and_resumes_only_matching_evidence(self):
+        course = AdaptiveCurriculum(.55, 200, dict(version=1, stage="long", long_interval=500,
+                                                  long_probe_anchor=800),
+                                    long_interval=500, long_strict_fraction=.35)
+        course.check_clips(1300, clip_record(119, 123, 43))
+        self.assertFalse(course.latest["passed"])
+        self.assertEqual(course.latest["streak"], 0)
+        course.check_clips(1800, clip_record(119, 123, 44))
+        self.assertTrue(course.latest["passed"])
+        state = course.state_dict()
+        restored = AdaptiveCurriculum(.55, 200, state, long_interval=500)
+        self.assertEqual(restored.strict_fractions["long"], .35)
+        self.assertEqual(restored.latest["streak"], 1)
+        restored.check_clips(2300, clip_record(116, 123, 50))
+        self.assertFalse(restored.latest["passed"])
+        self.assertEqual(restored.latest["streak"], 0)
+
+        changed = AdaptiveCurriculum(.55, 200, state, long_interval=500, long_strict_fraction=.40)
+        self.assertIsNone(changed.latest)
+        self.assertEqual(changed.next_probe(1800), 2300)
+        state["latest"]["acceptance_scope"] = "zero_velocity_reset_diagnostic"
+        legacy = AdaptiveCurriculum(.55, 200, state, long_interval=500)
+        self.assertIsNone(legacy.latest)
+        self.assertEqual(legacy.next_probe(1800), 2300)
+        with self.assertRaisesRegex(ValueError, "reference-velocity"):
+            legacy.check_clips(2300, clip_record(119, 123, 60, reference_velocity=False))
+
+    def test_resume_updates_legacy_long_default_and_keeps_its_schedule(self):
+        course = AdaptiveCurriculum(.55, 250, dict(version=1, stage="long", long_interval=500,
+                                                   long_probe_anchor=5250),
+                                    duration_s=90., long_interval=500, long_strict_fraction=.25)
+        course.check_clips(5750, clip_record(114, 120, 30))
+        state = course.state_dict()
+        custom = AdaptiveCurriculum(.55, 250, state, duration_s=90., long_interval=500)
+        self.assertEqual(custom.strict_fractions["long"], .25)
+        del state["strict_clip_defaults"]
+        state["strict_clip_fractions"]["short"] = .50
+        restored = AdaptiveCurriculum(.55, 250, state, duration_s=90., long_interval=500)
+        self.assertEqual(restored.strict_fractions, {"short": .70, "long": .75})
+        self.assertIsNone(restored.latest)
+        self.assertEqual(restored.next_probe(5751), 6250)
+        restored.check_clips(6250, clip_record(114, 120, 89))
+        self.assertEqual(restored.latest["streak"], 0)
+        restored.check_clips(6750, clip_record(114, 120, 90))
+        self.assertEqual(restored.latest["streak"], 1)
+
+    def test_previous_default_gates_do_not_carry_a_pass_into_the_new_course(self):
+        for stage, progress, qualified, strict, next_probe in (
+                ("short", 0., 90, 80, 1000), ("long", .55, 95, 70, 1000)):
+            with self.subTest(stage=stage):
+                previous = AdaptiveCurriculum(progress, 500, duration_s=90., long_interval=500,
+                                              short_strict_fraction=.80, long_strict_fraction=.70)
+                previous.check_clips(500, clip_record(qualified, 100, strict))
+                state = previous.state_dict()
+                state["strict_clip_defaults"] = {"short": .80, "long": .70}
+                self.assertEqual(state["latest"]["streak"], 1)
+                restored = AdaptiveCurriculum(state["progress"], 500, state, duration_s=90.)
+                self.assertEqual(restored.strict_fractions, {"short": .70, "long": .75})
+                self.assertIsNone(restored.latest)
+                self.assertEqual(restored.next_probe(500), next_probe)
+                restored.check_clips(next_probe, clip_record(qualified, 100))
+                self.assertEqual(restored.stage, stage)
+                self.assertEqual(restored.latest["streak"], 1)
+
+    def test_legacy_clip_transition_keeps_its_original_evidence(self):
+        transition = dict(iteration=300, from_stage="short", to_stage="long")
+        saved = dict(version=1, interval=100, progress=.55, stage="long", transitions=[transition],
+                     latest=dict(iteration=300, stage="short", streak=3, required_streak=3))
+        restored = AdaptiveCurriculum(saved["progress"], 100, saved)
+        self.assertEqual(restored.latest["required_streak"], 3)
+        restored.check_clips(400, clip_record(19, 20))
+        self.assertEqual(restored.transitions, [transition])
+        self.assertEqual((restored.latest["streak"], restored.latest["required_streak"]), (1, 2))
+
+    def test_long_interval_migration_restarts_the_long_streak_and_persists_the_schedule(self):
+        transition = dict(iteration=800, from_stage="short", to_stage="long")
+        legacy = dict(version=1, interval=200, progress=.55, stage="long", transitions=[transition],
+                      latest=dict(iteration=1000, stage="long", streak=1, required_streak=3))
+        migrated = AdaptiveCurriculum(.55, 200, legacy, long_interval=500)
+        self.assertIsNone(migrated.latest)
+        self.assertEqual(migrated.next_probe(1101), 1601)
+        restored = AdaptiveCurriculum(.55, 200, migrated.state_dict(), long_interval=500)
+        self.assertEqual(restored.transitions, [transition])
+        self.assertEqual(restored.next_probe(1300), 1601)
+        restored.check_clips(1601, clip_record(19, 20))
+        self.assertEqual(restored.latest["streak"], 1)
+        self.assertEqual(restored.next_probe(1601), 2101)
+
+    def test_previous_twelve_second_pass_does_not_count_as_twenty_seconds(self):
+        legacy = dict(version=1, interval=200, long_interval=500, long_probe_anchor=800, stage="long",
+                      latest=dict(iteration=1300, stage="long", streak=1, required_streak=3))
+        migrated = AdaptiveCurriculum(.55, 200, legacy, duration_s=100., long_interval=500)
+        self.assertEqual(migrated.stage, "long")
+        self.assertEqual(migrated.clip_gates["long"][0], 20.)
+        self.assertIsNone(migrated.latest)
+        self.assertEqual(migrated.next_probe(1390), 1800)
+
+    def test_full_interval_migration_reanchors_only_once(self):
+        transition = dict(iteration=6400, from_stage="long", to_stage="full")
+        long_result = dict(iteration=6400, stage="long", streak=3, required_streak=3)
+        legacy = dict(version=1, interval=200, progress=.85, stage="full", transitions=[transition], latest=long_result)
+        migrated = AdaptiveCurriculum(.85, 200, legacy, full_interval=1000)
+        self.assertEqual(migrated.next_probe(7200), 8200)
+        saved = migrated.state_dict()
+        saved.pop("long_interval")
+        saved.pop("long_probe_anchor")
+        restored = AdaptiveCurriculum(.85, 200, saved, duration_s=197.13, long_interval=500, full_interval=1000)
+        self.assertEqual(restored.stage, "full")
+        self.assertEqual(restored.transitions, [transition])
+        self.assertEqual(restored.latest, long_result)
+        self.assertEqual(restored.next_probe(7500), 8200)
+        self.assertEqual(restored.next_probe(8200), 9200)
 
     def test_off_grid_budget_keeps_last_scheduled_acceptance(self):
         with tempfile.TemporaryDirectory(dir=ROOT/"output") as directory:

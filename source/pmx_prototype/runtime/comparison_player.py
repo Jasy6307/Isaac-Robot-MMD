@@ -13,13 +13,13 @@ def main(argv=None, *, preset='standard'):
         return 0
     args=a
     from isaacsim import SimulationApp
-    app=SimulationApp({'headless':a.headless,'width':a.width,'height':a.height,'renderer':'RaytracedLighting','anti_aliasing':3,'limit_cpu_threads':16})
-    import numpy as np,h5py,torch
+    app=SimulationApp({'headless':a.headless,'width':a.width,'height':a.height,'renderer':'RaytracedLighting','anti_aliasing':3,'limit_cpu_threads':16,'disable_viewport_updates':False})
+    import numpy as np,h5py
     import omni.usd,omni.ui as ui
     from pxr import Usd,UsdGeom,UsdSkel,UsdLux,UsdPhysics,PhysxSchema,Gf,Vt
     from scipy.spatial.transform import Rotation
     from omni.kit.viewport.utility import get_active_viewport,capture_viewport_to_file
-    from source.train_workflow.utils.motion.self_collision import G1CollisionModel,Joint,_quat_matrix
+    from source.train_workflow.utils.motion.robot_fk import robot_fk
     from source.train_workflow.utils.format.hdf5 import read_joint_channels, read_root_deltas, world_root_rotation
     from source.pmx_prototype.runtime.character_appearance import DefaultCharacterLook
     from source.pmx_prototype.runtime.live_music import LiveMusic
@@ -46,43 +46,7 @@ def main(argv=None, *, preset='standard'):
         # Build full robot FK from the articulated USD joint tree. The visual robot
         # is made kinematic and has its joint prims removed in this playback stage;
         # its exact H5 poses then share the PMX stage without fighting PhysX.
-        g1_model = G1CollisionModel(args.g1_usd, names, "cpu")
-        robot_source = Usd.Stage.Open(str(args.g1_usd))
-        pending = []
-        for prim in robot_source.Traverse():
-            if not prim.IsA(UsdPhysics.Joint):
-                continue
-            joint = UsdPhysics.Joint(prim)
-            parent_paths = joint.GetBody0Rel().GetTargets()
-            child_paths = joint.GetBody1Rel().GetTargets()
-            if not parent_paths or not child_paths:
-                continue
-            pending.append(Joint(
-                prim.GetName(), parent_paths[0].name, child_paths[0].name,
-                np.array(joint.GetLocalPos0Attr().Get()),
-                _quat_matrix(joint.GetLocalRot0Attr().Get()),
-                np.array(joint.GetLocalPos1Attr().Get()),
-                _quat_matrix(joint.GetLocalRot1Attr().Get()),
-                prim.GetAttribute("physics:axis").Get(), -np.inf, np.inf,
-            ))
-        g1_model.joints = []
-        seen = {"pelvis"}
-        while pending:
-            ready = [joint for joint in pending if joint.parent in seen]
-            if not ready:
-                raise RuntimeError("Disconnected G1 USD joint tree")
-            for joint in ready:
-                g1_model.joints.append(joint)
-                seen.add(joint.child)
-                pending.remove(joint)
-        g1_model.constants = {
-            joint.name: tuple(torch.tensor(value, dtype=torch.float32)
-                              for value in (joint.p0, joint.r0, joint.p1, joint.r1))
-            for joint in g1_model.joints
-        }
-        rotations, positions = g1_model.fk(torch.tensor(joint_positions, dtype=torch.float32))
-        rotations = {name: value.numpy() for name, value in rotations.items()}
-        positions = {name: value.numpy() for name, value in positions.items()}
+        rotations, positions = robot_fk(args.g1_usd, names, joint_positions)
         root_rotation = world_root_rotation(root_delta, root_anchor).as_matrix()
         align = Rotation.from_euler("z", 180, degrees=True).as_matrix()
         layout=actor_layout(a)
@@ -118,7 +82,9 @@ def main(argv=None, *, preset='standard'):
             for path in joint_paths:stage.GetPrimAtPath(path).SetActive(False)
             operations={}
             for prim in stage.Traverse():
-                if prim.GetPath().HasPrefix(root_path) and prim.GetName() in motion_rotations:
+                # A G1+ mesh can share its parent link's name and has its own unit scale.
+                if (prim.GetPath().HasPrefix(root_path) and prim.GetName() in motion_rotations
+                        and prim.IsA(UsdGeom.Xform) and prim.GetName() not in operations):
                     xform=UsdGeom.Xformable(prim);xform.ClearXformOpOrder();operations[prim.GetName()]=xform.AddTransformOp()
             if set(operations)!=set(motion_rotations):raise RuntimeError('G1 visual USD is missing FK links')
             def publish(frame):
@@ -140,9 +106,9 @@ def main(argv=None, *, preset='standard'):
                 rp, rq = read_root_deltas(motion)
                 rp = rp + motion.attrs['record_root_anchor_pos']
                 rw = world_root_rotation(rq, motion.attrs['record_root_anchor_quat_wxyz']).as_matrix()
-            r,p1=g1_model.fk(torch.tensor(q,dtype=torch.float32))
-            publishers.append(build_robot(actor['root'],{k:v.numpy() for k,v in r.items()},
-                {k:v.numpy() for k,v in p1.items()},rw,rp,np.array([actor['offset_x'],0.,a.actor_z_offset])))
+            r,p1=robot_fk(args.g1_usd, names, q)
+            publishers.append(build_robot(actor['root'],r,p1,rw,rp,
+                np.array([actor['offset_x'],0.,a.actor_z_offset])))
         def publish_g1(frame):
             for publish in publishers:publish(frame)
 
@@ -193,7 +159,8 @@ def main(argv=None, *, preset='standard'):
                         publish_g1(frame);publish_anon(frame);appearance.update(frame)
                         for _ in range(3):app.update()
                         rgb=_capture_viewport_rgb(pre_render=None)
-                        if rgb is None or rgb.shape!=(a.height,a.width,3):raise RuntimeError(f'Invalid video frame {frame}')
+                        if rgb is None or rgb.shape!=(a.height,a.width,3):
+                            raise RuntimeError(f'Invalid video frame {frame}, shape {getattr(rgb,"shape",None)}')
                         if frame in (start_frame,300,900,end_frame-1):Image.fromarray(rgb).save(output.with_name(output.stem+f'_{frame:04d}.jpg'))
                         encoder.stdin.write(np.ascontiguousarray(rgb).tobytes())
                         if frame%300==0:print(f'SHARED_RECORD_FRAME {frame}/{count}',flush=True)

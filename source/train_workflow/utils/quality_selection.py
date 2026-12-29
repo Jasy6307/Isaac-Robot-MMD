@@ -26,6 +26,9 @@ DEFAULT_LIMITS = dict(leg_p95=.30, height_p95=.12, tilt_p95=.35,
     excess_height_window=.10, excess_vz_window=.60,
     takeoff_offset_s=.20, landing_offset_s=.25)
 DEFAULT_SWING_LIMITS = dict(early_contact_s=.4, early_contact_fraction=.9)
+SWING_WINDOW_ERROR_LIMIT_M = .06
+SWING_HEIGHT_FAILURE_LIMIT_S = .15
+SHORT_RESET_DIAGNOSTIC_SECONDS = .5
 DEFAULT_SWING_CONTACT_SOLE_RANGE_M = (-.005, .010)
 # The generic global leg gate intentionally excludes jump phases.  Keep a
 # separate event gate so a rollout cannot pass solely because it stayed
@@ -40,6 +43,8 @@ def reference_key(report):
                 "contact_support_confidence", "contact_air_confidence", "reward_contract")}
     if report.get("end_hold_seconds", 0.):
         contract["end_hold_seconds"] = report["end_hold_seconds"]
+    if report.get("focus_window_s"):
+        contract["focus_window_s"] = report["focus_window_s"]
     return hashlib.sha256(json.dumps(contract, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
@@ -119,7 +124,7 @@ def _p95(values):
     return float(np.quantile(values, .95)) if len(values) else None
 
 
-def assess_trace(trace, report, profile, *, full=False):
+def assess_trace(trace, report, profile, *, full=False, measure_support_overspeed=False, short_practice=False):
     """Assess one first-episode trace. Missing/nonfinite observations fail closed."""
     data = np.asarray(trace, dtype=np.float64)
     dt = 1./report["control_hz"]
@@ -130,14 +135,20 @@ def assess_trace(trace, report, profile, *, full=False):
     t = data[:, 0]
     if np.any(np.diff(t) < .5*dt) or np.any(np.diff(t) > 1.5*dt):
         failures.append(dict(check="missing_or_duplicate_control_steps")); return result
-    expected_start = float(report.get("tail_start_seconds", 0.0)) if report.get("tail_only") else 0.0
+    focus = report.get("focus_window_s")
+    expected_start, expected_end = focus or (
+        float(report.get("tail_start_seconds", 0.0)) if report.get("tail_only") else 0.0,
+        report.get("episode_duration_s", report["duration_s"]))
     if full and (t[0]>expected_start+dt+1.e-5 or
-                 t[-1]+dt<report.get("episode_duration_s",report["duration_s"])-1.e-5):
+                 t[-1]+dt<expected_end-1.e-5):
         failures.append(dict(check="incomplete_full_trace",time_s=float(t[-1])))
     limits = profile["limits"]
     get = lambda name: data[:, INDEX[name]]
     normal = get("normal") >= .99
     support = get("required") > .5
+    overspeed = None
+    if measure_support_overspeed or short_practice:
+        overspeed = get("support_speed") > limits["support_speed_p95"] + 1.e-7
     metrics = result["metrics"]
     metrics.update(leg_p95=_p95(get("leg")[normal]), height_p95=_p95(get("height")),
         tilt_p95=_p95(get("tilt")), support_air_s=_longest(support & (get("unexpected_air") > .5),t,dt),
@@ -162,11 +173,28 @@ def assess_trace(trace, report, profile, *, full=False):
         metrics["swing_contact_tolerated_samples"] = int(np.count_nonzero(swing & (early_contact > .5) & near_ground))
         early_contact = np.where(near_ground, 0., early_contact)
     swing_limits = dict(DEFAULT_SWING_LIMITS, **profile.get("swing_limits", {}))
+    swing_height_bad = swing & (get("swing_error") > .08)
+    swing_contact_bad = swing & (early_contact > .5)
+    if short_practice:
+        first = t < t[0] + SHORT_RESET_DIAGNOSTIC_SECONDS - 1.e-5
+        initial_support = first & support
+        initial_swing = first & swing
+        minimum = max(2, round(.2 / dt))
+        result["reset_metrics"] = dict(
+            support_speed_p95=(_p95(get("support_speed")[initial_support])
+                               if initial_support.sum() >= minimum else None),
+            swing_error_window_m=(float(get("swing_error")[initial_swing].mean())
+                                  if initial_swing.sum() >= minimum else None),
+            swing_early_contact_fraction=(float(early_contact[initial_swing].mean())
+                                          if initial_swing.sum() >= minimum else None),
+            swing_height_failure_s=_longest(first & swing_height_bad, t, dt) if initial_swing.any() else None,
+            swing_early_contact_s=_longest(first & swing_contact_bad, t, dt) if initial_swing.any() else None,
+        )
     metrics["swing_samples"] = int(swing.sum())
     metrics["swing_error_p95_m"] = _p95(get("swing_error")[swing])
     for name, bad, limit in (
-        ("swing_height_failure_s", swing & (get("swing_error") > .08), .15),
-        ("swing_early_contact_s", swing & (early_contact > .5), swing_limits["early_contact_s"]),
+        ("swing_height_failure_s", swing_height_bad, SWING_HEIGHT_FAILURE_LIMIT_S),
+        ("swing_early_contact_s", swing_contact_bad, swing_limits["early_contact_s"]),
     ):
         value = _longest(bad, t, dt)
         metrics[name] = value
@@ -189,15 +217,25 @@ def assess_trace(trace, report, profile, *, full=False):
             calibrated = local.get(name,limits[name]) if inside.sum() >= round(.9/dt) else limits[name]
             check(name,value,min(limits[name],calibrated),float(start))
         selected_swing = inside & swing
+        selected_support = inside & support
+        if selected_support.sum() >= max(2, round(.2/dt)):
+            row["support_air_fraction"] = float((get("unexpected_air")[selected_support] > .5).mean())
+            if overspeed is not None:
+                row["support_overspeed_fraction"] = float(overspeed[selected_support].mean())
         if selected_swing.sum() >= max(2, round(.2/dt)):
             row["swing_error_window_m"] = float(get("swing_error")[selected_swing].mean())
             row["swing_early_contact_fraction"] = float(early_contact[selected_swing].mean())
-            check("swing_error_window_m", row["swing_error_window_m"], .06, float(start))
+            check("swing_error_window_m", row["swing_error_window_m"], SWING_WINDOW_ERROR_LIMIT_M, float(start))
             check("swing_early_contact_fraction", row["swing_early_contact_fraction"], swing_limits["early_contact_fraction"], float(start))
+        if short_practice and selected_swing.any():
+            row["swing_height_failure_s"] = _longest(inside & swing_height_bad, t, dt)
+            row["swing_early_contact_s"] = _longest(inside & swing_contact_bad, t, dt)
         result["windows"].append(row)
     for event in report["events"]:
         if not event["flight_reward"]: continue
         phases=event["phases"];lo,hi=phases[0][0],phases[3][1]
+        if focus and (lo < expected_start-1.e-5 or hi > expected_end+1.e-5):
+            continue
         if report.get("tail_only") and hi <= expected_start + dt:
             continue
         complete=t[0] <= lo+dt+1.e-5 and t[-1]+dt >= hi-1.e-5
@@ -306,20 +344,21 @@ class QualitySelection:
         self.streak=0;self.last_iteration=None;self.best=None;self.history=[];self.stop_reason=None
         self.latest=None
         if state:
-            if state.get("version")!=1 or state.get("profile")!=profile or state.get("patience")!=patience:
+            if state.get("version")!=1 or state.get("profile")!=profile:
                 raise ValueError("Resumed quality selection settings differ from saved settings")
             for name in ("streak","last_iteration","best","history","stop_reason","latest"):
                 setattr(self,name,copy.deepcopy(state.get(name,getattr(self,name))))
             self.stop_reason=None
-            if state.get("interval") != self.interval:
-                # A new observation cadence is not a change in acceptance.
-                # Preserve verified best/history, but do not reuse the old
-                # consecutive-check streak as evidence under this cadence.
-                self.streak=0
-                self.history.append(dict(iteration=self.last_iteration,event="validation_interval_changed",
-                    previous_interval=state.get("interval"),interval=self.interval))
-                print(f"[AUTO VALIDATION] interval {state.get('interval')} -> {self.interval}; "
-                      "preserving frozen profile/best/history; confirmation streak reset",flush=True)
+            saved_interval, saved_patience = state.get("interval"), state.get("patience")
+            if (saved_interval, saved_patience) != (self.interval, self.patience):
+                # A new confirmation schedule starts a new streak. Completed tests still qualify for best selection.
+                self.streak = 0
+                event = "validation_interval_changed" if saved_interval != self.interval else "validation_patience_changed"
+                self.history.append(dict(iteration=self.last_iteration, event=event,
+                    previous_interval=saved_interval, interval=self.interval,
+                    previous_patience=saved_patience, patience=self.patience))
+                print(f"[AUTO VALIDATION] interval {saved_interval} -> {self.interval}, "
+                      f"patience {saved_patience} -> {self.patience}. Confirmation streak reset", flush=True)
 
     @staticmethod
     def passed(records):
@@ -379,12 +418,12 @@ class QualitySelection:
             if details["motion_score"] is None:details["failures"].append(dict(check="missing_motion_diagnostics"))
         return details
 
-    def screen(self, iteration, coverage, full):
+    def screen(self, iteration, coverage, full, *, expected_interval=None):
         if self.last_iteration is not None and iteration<=self.last_iteration:
             raise ValueError("Quality checks must advance iteration counts")
         passed=(self.passed([coverage,full]) and coverage.get("kind")=="coverage" and full.get("kind")=="full"
                 and coverage.get("seed")==full.get("seed")) if full is not None else False
-        contiguous=self.last_iteration is None or iteration-self.last_iteration==self.interval
+        contiguous=self.last_iteration is None or iteration-self.last_iteration==(expected_interval or self.interval)
         self.streak=(self.streak+1 if contiguous else 1) if passed else 0
         self.last_iteration=iteration
         self.latest=dict(iteration=iteration,screen_passed=passed,confirmed=None,

@@ -37,6 +37,38 @@ python sim_main.py --mode g1-prepare-motion --vmd "media\dance\IRIS_OUT\IRIS_OUT
 
 默认从第 0 帧处理前 90 秒，源动作更短时用实际长度。`--seconds` 可指定时长。输出默认另存到 `output/dance_auto` 下的带时间戳目录，或通过 `--output-dir` 指定新目录。
 
+### 动态平衡与单脚支撑
+
+默认 `--balance auto` 在避碰及手臂稳定完成后，对实际成品运行质心修正和单脚支撑优化。每首舞从本次源足高和帧率自动识别左右支撑，排除双脚支撑、接触未知、腾空及起落保护段。连续单脚支撑且压力中心持续越界至少 0.30 秒时，生成左右镜像、按区间长度平滑过渡的腰部偏航、侧倾和俯仰候选。第二步保持骨盆、双腿、颈部和手臂关节通道不变。默认 `--balance-workers 5` 用于并行求解质心修正窗口。
+
+离线估计分两次求解。先仅允许支撑脚受力，计算半体重以下的支撑缺口和力矩残差。再假设摆动脚也可触地，估计恢复平衡会借用多少摆动脚支撑。保留降低借力和压力中心误差、且不增加支撑缺口及合力与力矩综合误差的候选。重新编码后按整段及窗口接缝检查，局部回退新增超标或身体包络冲突。估计值不代表实际接触时间。
+
+查看 `result.json` 的 `balance.applied` 和 `balance.reason`。只有通过动力学、接触、几何、完整网格和手臂复核的结果才会替换本次输出中的训练参考。候选未达标时保留原有已通过常规验收的 H5，`training_h5_ready` 仅描述最终交付文件。研究候选保存在 `balance/balance_candidate.h5`，不得据此认定单脚支撑已解决。每个窗口的两侧、试算、选择和回退记录见 `balance/balance.json` 的 `single_support.windows`。全网格报告见 `reports/balance_mesh.json`。
+
+有匹配的检查点时可显式加 `--balance-checkpoint <路径> --balance-seeds 42 43 44`，并配置 Isaac Sim 许可。该选项额外启动无窗口 PLAY，逐个种子配对回放原动作和候选至末帧保持结束，按 120 Hz 地面接触力分别检查各单脚支撑区间。5 N 判定接触，另统计支撑脚独立承重至少半个体重的采样数。提前结束、任一区间退化或没有摆动脚接触减少时不通过。报告见 `reports/balance_replay.json`。不提供检查点时不会自动寻找其他舞蹈的策略，也不启动训练。
+
+`--balance off` 跳过平衡阶段。`--balance audit` 在贴地 IK 和最终平滑后仅出报告。`--balance repair` 在固定根轨迹前修正，最终检查遇到超限或接触状态不明时停止发布。这两种显式检查模式不接收检查点。
+
+已有 G1 或带颈部的 G1+ 参考可单独运行以下工具。输入必须来自同一次重定向，帧数、起点、采样率和机器人型号须对应。省略 `--repair` 只检测，`--interval 330 421` 限制试修到与这个左闭右开帧区间相交的完整窗口。
+
+```powershell
+python -m source.train_workflow.scripts.g1_balance --input "fixed_ik.h5" --targets "grounding/targets.npz" --robot "assets/g1_29dof_o6_hand_V3.usd" --output-dir "output/balance_review" --repair
+```
+
+检查以源足高低于 1 cm 作为支撑证据，双脚均高于 2.5 cm 作为腾空证据，其余单列。每只支撑脚取距最低碰撞点 3 mm 内的球心投影。默认摩擦系数 0.65，可通过 `--friction` 调整。压力中心超出 15 mm、合力残差超过体重的 5%、力矩残差除以体重超过 15 mm 或腿腰力矩超出 USD 驱动上限均标记。使用 67 ms 高斯滤波和采样差分，结果用于筛查，冲击、转轴接触和电机实际力矩需要独立验证。
+
+仅在已知支撑下压力中心连续越界至少 0.30 秒时启动局部修正。逐帧超标记录和正式验收门槛保持不变。报告中的 `sustained_frames` 统计任意动态指标连续超标达到该时长的帧数。
+
+每段源腾空前 0.4 秒至落地后 0.3 秒保留完整姿态，并复核离地、落地两侧的全身线动量和绕质心的角动量。修正后的根水平位移、脚底碰撞球水平位移、关节角度变化分别限制在 3 cm、1 cm、5° 以内。报告按支撑与腾空分别统计超标帧。`failed_inside_protected_stencil` 表示完整差分和滤波邻域都在保护区内的超标帧，调整保护区外的动作无法消除这些告警。接触未知的帧仍阻止发布。
+
+可用 `python -m source.train_workflow.scripts.balance_replay_guard --report balance.json --baseline old_rollout.h5 --trial new_rollout.h5 --output output/replay_review` 生成回退试验。两个回放均需覆盖全部参考帧，使用相同检查点和重置种子。工具检查每个修正窗口到下一次修正前的倾角、根水平跟踪和髋部误差，仅在三项同时变差时提议回退。窗口之间会相互影响，试验版必须从头复验，包含末帧保持，不能自动替换原参考。
+
+对已有避碰结果的 G1 O6 或对应带颈 G1+，可在上面的独立修正命令末尾增加 `--body-proxy assets/g1_29dof_o6_hand_V3.usd --device cuda:0`。检查器在身体包络或脚底约束冲突处恢复原姿态，向两侧平滑过渡，再检查有无新增动态超标。原动作自身有冲突时可能无法恢复。身体包络不覆盖新增头颈，必须用实际目标机器人复核。
+
+`balance.json` 记录分窗选择、失败区间和几何检查，`before.npz`、`after.npz` 保存逐帧指标。单独运行产生的 `balance_candidate.h5` 仅供复核，仍需按候选根轨迹重做避碰平滑、全网格和最终动力学验收。
+
+原始 VMD 入口沿用 G1 O6 模型。已有带颈 G1+ 成品使用上述独立命令，指定对应的 `--robot assets/g1_plus_o6/g1_plus_o6_dance.usda`、同一次生成的源足高和身体代理。独立命令也支持配对回放，报告在 `replay/reports/balance_replay.json`，仅作检查，不发布训练参考或替代头颈网格验收。
+
 验收后的训练输入是 `deliverables/arm_stabilized.h5`。把 `result.json` 中的 `training_h5` 路径传给 `python sim_main.py --mode g1-train` 的 `--motion_h5`。同时指定 `--dance IRIS_OUT` 时，舞蹈名用于归档训练日志，参考轨迹取显式指定的 H5。
 
 默认还会生成三列复核录像。需要录像时去掉 `--no-video`，并用 `--accept-eula` 确认 Isaac Sim 许可，或沿用已配置的 `OMNI_KIT_ACCEPT_EULA=YES`。`--audio` 可指定音乐，默认查找同目录同名音频，无匹配时录制静音视频。

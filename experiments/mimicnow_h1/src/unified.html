@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 H1 · U1 物理复测</title>
+<style>
+body{margin:3% auto;width:94%;max-width:1320px;background:#101624;color:#eff4ff;font:16px/1.5 system-ui}header,main{display:flex;gap:20px}header{align-items:center;justify-content:space-between;flex-wrap:wrap}h1{margin:0;font-size:25px}p,small{color:#adc0d7}strong{color:#80e4cf}video{width:100%;background:#080d18;border-radius:12px}section{flex:1;min-width:0}nav{width:315px;max-height:73vh;overflow:auto}button{width:100%;cursor:pointer;border:none;text-align:left;padding:11px;margin-bottom:3px;border-radius:6px;background:#202f45;color:#eef5ff;font-size:15px}button span{float:right}button:hover,button[aria-current=true]{background:#96e1d6;color:#09223a}b{display:inline-block;width:38px}a{color:#a4dfef}footer{margin-top:12px}@media(max-width:850px){main{display:block}nav{width:100%;max-height:none}}
+</style>
+<header><h1>爱音 H1　/　U1 统一策略</h1><strong id="count"></strong></header>
+<p>Isaac Sim 实测 · 120 / 30 Hz · 720P　从右侧选择起点，连续播放。左侧为正面，右侧为侧前方。</p>
+<main><section><video controls playsinline preload="metadata"></video><h3></h3><small>训练参考回归测试。控制参数由整段参考生成，尚未验证未见动作。</small>
+<footer><a href="Anon_H1_U1_LT.mp4">L / T 视频</a>　<a href="Anon_H1_U1_M.mp4">M 视频</a></footer></section><nav></nav></main>
+<script>
+const data=/*ITEMS*/,video=document.querySelector('video'),nav=document.querySelector('nav')
+let file=0,active=-1
+function mark(i){
+ if(active===i)return
+ active=i
+ const m=data[i]
+ nav.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-current',i===j))
+ document.querySelector('h3').textContent=m.key+'　'+m.name+'　·　'+m.steps+' 帧　'+(m.passed?'通过':'未通过')
+}
+function go(i,play){
+ let m=data[i]
+ if(file!==m.file){file=m.file;video.src=file}
+ video.currentTime=m.start/30
+ mark(i)
+ if(play)video.play()
+}
+data.forEach((m,i)=>{
+ let b=document.createElement('button')
+ b.innerHTML='<b>'+m.key+'</b>'+m.name+'<span>'+(m.passed?'✓':'×')+'</span>'
+ b.onclick=()=>go(i,true)
+ nav.append(b)
+})
+document.getElementById('count').textContent=data.filter(x=>x.passed).length+' / '+data.length+' 通过'
+video.ontimeupdate=()=>{let i=data.findLastIndex(x=>x.file===file&&x.start<=Math.round(video.currentTime*30));if(i>=0)mark(i)}
+video.onended=()=>{if(file!==data.at(-1).file)go(data.findIndex(x=>x.file!==file),true)}
+go(0,false)
+</script></html>

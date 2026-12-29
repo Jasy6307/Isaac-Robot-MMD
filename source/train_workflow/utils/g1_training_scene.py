@@ -5,12 +5,19 @@ from importlib import import_module
 from source.pmx_prototype.training.ppo_defaults import (
     DEFAULT_TRAIN_ENVS,
     DEFAULT_ROLLOUT_STEPS,
+    G1_DANCE_MINI_BATCHES,
+    G1_DANCE_TRAIN_ENVS,
+    G1_DANCE_ROLLOUT_STEPS,
     REFERENCE_MINI_BATCH_SAMPLES,
     default_mini_batches,
 )
 
+MIN_ENVS_FOR_NATIVE_FILTERING = 8_192
+
 
 def g1_mini_batches(num_envs, rollout_steps):
+    if (num_envs, rollout_steps) == (G1_DANCE_TRAIN_ENVS, G1_DANCE_ROLLOUT_STEPS):
+        return G1_DANCE_MINI_BATCHES
     if num_envs >= DEFAULT_TRAIN_ENVS and rollout_steps > DEFAULT_ROLLOUT_STEPS:
         # The conditional actor and critic coexist with the PhysX scene on the GPU.
         batches, remainder = divmod(num_envs * rollout_steps, REFERENCE_MINI_BATCH_SAMPLES // 2)
@@ -23,7 +30,7 @@ def make_g1_training_env(task, cfg, **kwargs):
     import gymnasium as gym
 
     scene = cfg.scene
-    if (scene.num_envs < DEFAULT_TRAIN_ENVS or not str(cfg.sim.device).startswith("cuda")
+    if (scene.num_envs < MIN_ENVS_FOR_NATIVE_FILTERING or not str(cfg.sim.device).startswith("cuda")
             or not scene.replicate_physics or not scene.filter_collisions):
         return gym.make(task, cfg=cfg, **kwargs)
 

@@ -13,6 +13,43 @@
 
 over "g1_plus_o6"
 {
+    over "Physics"
+    {
+        # PhysX angular joint velocities are in degrees per second.
+        over "lh_index_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "lh_middle_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "lh_ring_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "lh_pinky_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "rh_index_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "rh_middle_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "rh_ring_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+        over "rh_pinky_mcp_pitch"
+        {
+            float physxJoint:maxJointVelocity = 74.48451
+        }
+    }
+
     over "Materials"
     {
         def Scope "HeadLook"

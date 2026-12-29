@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from source import sim_compat
 
 from typing import TYPE_CHECKING
@@ -163,6 +165,7 @@ class ReferenceResidualJointPositionAction(ReferenceFrozenJointPositionAction):
 
     def __init__(self, cfg: "ReferenceResidualJointPositionActionCfg", env: "ManagerBasedEnv") -> None:
         super().__init__(cfg, env)
+        self._position_targets_pending = True
         asset: Articulation = self._asset
         if self.cfg.residual_joint_name_expr:
             self._residual_joint_ids = resolve_joint_ids(asset, list(self.cfg.residual_joint_name_expr))
@@ -189,9 +192,12 @@ class ReferenceResidualJointPositionAction(ReferenceFrozenJointPositionAction):
                 self._residual_joint_ids = self._joint_ids[self._residual_action_cols]
 
     def apply_actions(self) -> None:
-        # process_actions already writes the current reference into every
-        # frozen action column, so writing those targets again is redundant.
         self._apply_root_reference()
+        if not self._position_targets_pending:
+            return
+
+        # Stage the held position command on the first physics substep.
+        # The scene still computes and submits actuator commands on each substep.
         sim_compat.set_joint_position_target(self._asset, self.processed_actions, joint_ids=self._joint_ids)
         if self._reference_only_joint_ids.numel() > 0:
             q_ref_all = self._get_reference_joint_targets_all()
@@ -199,12 +205,18 @@ class ReferenceResidualJointPositionAction(ReferenceFrozenJointPositionAction):
                 self._asset, q_ref_all[:, self._reference_only_joint_ids],
                 joint_ids=self._reference_only_joint_ids,
             )
+        self._position_targets_pending = False
+
+    def reset(self, env_ids: Sequence[int] | slice | None = None) -> None:
+        super().reset(env_ids)
+        self._position_targets_pending = True
 
     def _runtime_residual_alpha(self) -> float:
         alpha = getattr(self._env, "_g1_residual_alpha", self.cfg.residual_alpha)
         return max(0.0, float(alpha))
 
     def process_actions(self, actions: torch.Tensor) -> None:
+        self._position_targets_pending = True
         # Base class stores raw actions and prepares internal buffers.
         JointPositionAction.process_actions(self, actions)
         q_ref = self._get_reference_joint_targets()

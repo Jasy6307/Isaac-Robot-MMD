@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>爱音 H1 · U4.4.2b 主力 L 选型</title>
+<style>
+:root{color-scheme:dark;--bg:#0a111b;--pane:#121e2c;--line:#29394a;--dim:#a6b6cb;--fg:#edf3fc;--mint:#66e2c1;--blue:#87befa;--gold:#f6c778;--rose:#ff968d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1550px;margin:auto;padding:24px clamp(12px,3vw,48px) 45px}
+h1,h2,h3,p{margin:0}h1{font-size:23px;font-weight:650;letter-spacing:.2px}h2{font-size:17px}h3{font-weight:500;font-size:14px}
+small,.muted,footer,.hint{font-size:13px;color:var(--dim)}strong,b{font-weight:600}a{color:var(--blue)}
+button,input,select{font:inherit;color:inherit;padding:6px 10px;background:#162537;border:1px solid #36485e;border-radius:7px}
+button,select,summary{cursor:pointer}button:hover,select:hover{border-color:var(--mint)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+select{max-width:100%}input{width:185px;max-width:100%}button:disabled{opacity:.55;cursor:default}
+.flex,.row,header,nav,footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row,header,footer{justify-content:space-between}.brand{display:grid;place-items:center;width:42px;height:42px;border-radius:11px;color:var(--mint);background:#19373a}
+.tag{display:inline-block;padding:3px 9px;border-radius:6px;font-size:13px;font-weight:600;background:#213047}
+.good{color:var(--mint)}.warn{color:var(--gold)}.bad{color:var(--rose)}.blue{color:var(--blue)}
+#state{background:#1b3438;color:var(--mint);white-space:nowrap}#state:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px}
+#state.idle{background:#293448;color:#bbcbdf}#state.stale{background:#3c3024;color:var(--gold)}
+.panel{border:1px solid var(--line);border-radius:13px;background:var(--pane);margin-top:15px;padding:18px;min-width:0}
+#hero{background:linear-gradient(125deg,#14293a,#121f30 65%)}.message{overflow-wrap:anywhere;font-size:16px}
+#event{flex:1 1 350px}#event time{display:block;margin-bottom:4px}
+.summary,.tiles{display:grid;gap:12px}.summary{grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:15px}
+.tiles{grid-template-columns:1.1fr 1fr}.stat{border:1px solid var(--line);background:#101c2a;border-radius:10px;padding:13px 15px;min-width:0}
+.stat b{display:block;font-size:25px;line-height:1.5;overflow-wrap:anywhere}.stat small,.stat h3{color:var(--dim)}
+nav{margin:20px 0 4px}label{display:flex;align-items:center;gap:7px;min-width:0;color:var(--dim)}label select,label input{color:var(--fg)}
+nav #run{max-width:245px}.track{width:100%;height:5px;background:#304154;border-radius:6px;overflow:hidden;margin:7px 0}
+.track i{display:block;min-width:0;height:100%;background:currentColor;border-radius:6px}.track.short{width:92px;margin:2px 0 0 auto}
+.scroll{overflow:auto;margin:12px -3px 0;max-height:440px}table{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px;text-align:right;white-space:nowrap}
+th,td{padding:9px 11px;border-bottom:1px solid var(--line)}th{font-weight:500;background:#19283a;color:#b8cbe1;position:sticky;top:0;z-index:1}
+td:first-child,th:first-child,.left{text-align:left}tbody tr:hover{background:#1a2e40}tr.selected{background:#18343d}tr.selected td:first-child{box-shadow:inset 3px 0 var(--mint)}
+.pick{color:var(--mint);background:none;border:none;padding:0;font-weight:600;font-size:14px}.pick:hover{text-decoration:underline}
+.empty{display:grid;place-items:center;padding:28px 12px;color:var(--dim);border:1px dashed #34485f;border-radius:9px;margin-top:12px;text-align:center}
+.hint{margin-top:10px}.key{display:inline-flex;align-items:center;gap:5px}.key:before{content:"";background:currentColor;width:8px;height:8px;border-radius:2px}
+.plot svg{width:100%;display:block;margin-top:10px;max-height:235px}.plot text{font:12px "Segoe UI",sans-serif;fill:#a9bdd6}
+.log{margin-top:12px;max-height:285px;overflow:auto}.log>div{display:grid;grid-template-columns:145px 135px 1fr;gap:12px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+summary{font-weight:600}footer{margin-top:18px}.long{white-space:normal;min-width:135px;max-width:360px;overflow-wrap:anywhere}
+@media(max-width:890px){.tiles{grid-template-columns:1fr;gap:0}.panel{padding:14px}h1{font-size:20px}.log>div{grid-template-columns:1fr 1fr}.log>div>:last-child{grid-column:1/-1}}
+@media(max-width:520px){main{padding-top:14px}.summary{grid-template-columns:1fr 1fr;gap:8px}.stat{padding:10px}.stat b{font-size:21px}.brand{display:none}.row,header,nav{gap:8px}}
+
+.summary{grid-template-columns:repeat(auto-fit,minmax(166px,1fr))}
+#stats .stat b{font-size:clamp(18px,1.65vw,24px)}
+#stats .stat small{display:block;overflow-wrap:anywhere}
+#selection a{display:inline-block;margin-left:14px}
+#event time{font-size:13px}
+@media(max-width:520px){.summary{grid-template-columns:repeat(2,minmax(0,1fr))}#stats .stat b{font-size:19px}#selection a{margin:0 12px 0 0}}
+</style>
+<main>
+<header>
+  <div class="flex"><span class="brand"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M3 24 13 5l4 8m2 4 4 7m-16-7h12l7-12"/></svg></span>
+  <div><h1>爱音 H1 · U4.4.2b 主力 L 选型</h1><small>Isaac Sim　120 / 30 Hz　·　混合采样与 U4.3 冻结教师　·　75 条旧动作、12 条新增、22 条留出</small></div></div>
+  <div class="flex"><span id="state" class="tag" role="status"></span><button id="pause">暂停刷新</button><button id="refresh">立即刷新</button></div>
+</header>
+<section class="panel row" id="hero"><div id="event"></div><div id="selection"></div></section>
+<p id="invalid" class="warn"></p>
+
+<nav aria-label="实验筛选">
+  <label>阶段<select id="stage"></select></label>
+  <label>实验<select id="run"></select></label><button id="reset">跟随最新</button>
+  <small id="scope"></small>
+</nav>
+<div class="summary" id="stats"></div>
+<section class="panel">
+  <div class="row"><h2>学习率、并行与复验对比</h2><label>排序<select id="order"><option value="time">最近更新</option><option value="initialLR">初始学习率从高到低</option><option value="test">新留出通过率</option><option value="sps">吞吐从高到低</option><option value="free_pct">显存余量从高到低</option><option value="new">新动作通过率</option><option value="forgot">遗忘从低到高</option></select></label></div>
+  <div id="compare"></div>
+  <p class="hint">学习率为策略网络的更新步长。动态值取最近一次训练上报，随 KL 散度调整。并行测试的吞吐量剔除前两轮预热，显存最低余量低于 10% 时标红。</p>
+  <p class="hint">训练行列出训练并行数，复验行列出实测环境数。U4.3 为复验对照，CS、CL 为历史策略，pilot 与 full 分别为选型试跑和全量训练。点击实验编号查看明细。</p>
+</section>
+<div class="tiles">
+  <section class="panel"><div class="row"><h2>通过率与遗忘</h2><span class="muted tag experiment"></span></div><div class="plot" id="rates"></div></section>
+  <section class="panel"><div class="row"><h2>训练趋势</h2><small id="trainingRun"></small><label><select id="trend" aria-label="训练指标"></select></label></div><div class="plot" id="training"></div></section>
+</div>
+<section class="panel">
+  <div class="row"><div class="flex"><h2>分组验收</h2><span class="muted tag experiment"></span></div><label>检查点<select id="point"></select></label></div>
+  <div id="groups"></div><p id="definition" class="hint"></p>
+</section>
+<section class="panel">
+  <div class="row"><h2>动作明细</h2><div class="flex">
+    <select id="group" aria-label="动作分组"></select>
+    <select id="movement" aria-label="通过率变化"><option value="">全部变化</option><option value="down">通过率下降</option><option value="lost">旧动作跌破 50%</option><option value="up">通过率上升</option><option value="miss">尚未全通过</option></select>
+    <input id="search" type="search" placeholder="搜索编号或名称" aria-label="搜索动作">
+  </div></div><div id="items"></div><p class="hint" id="count"></p>
+</section>
+<details class="panel" id="history"><summary>事件记录</summary><div class="log" id="log"></div></details>
+<footer><span id="stamp"></span><span>本地快照　·　<a href="./events.jsonl">原始事件</a></span></footer>
+<noscript>请启用 JavaScript 查看本地训练数据。</noscript>
+</main>
+<script type="application/json" id="snapshot">/*EVENT_SNAPSHOT*/</script>
+<script>
+'use strict';
+const $=k=>document.getElementById(k);
+const source=$('snapshot').textContent.trim();
+const data=source.startsWith('{')?JSON.parse(source):{events:[],skipped:[]}, events=data.events;
+const stageLabels={lr:'学习率选型',perf:'并行测试',full:'全量训练',final:'最终复验'};
+const labels={old:'旧动作',new:'新动作',blind:'历史留出',test:'新留出',forgot:'遗忘'};
+const colors={old:'#86bfff',new:'#62e2bf',blind:'#d2a7ff',test:'#f6c778',forgot:'#ff968d'};
+const series={lr:'动态学习率',sps:'训练转移 / 秒',free_pct:'显存最低余量（%）',gpu_pct:'GPU 利用率（%）',reward:'训练回报',kl:'KL 散度'};
+const kindLabels={note:'准备',start:'启动',train:'训练',perf:'并行实测',check:'验收',end:'结束',select:'选择',done:'完成'};
+const groupKeys=['old','new','blind','test'],rateKeys=[...groupKeys,'forgot'];
+const finite=Number.isFinite,missing='—',last=a=>a[a.length-1];
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,d=0)=>finite(x)?x.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d}):missing;
+const pct=x=>finite(x)?fmt(100*x,2)+'%':missing;
+const sign=x=>finite(x)?'<span class="'+(x<0?'bad':x>0?'good':'muted')+'">'+(x>0?'+':'')+fmt(x*100,1)+'</span>':missing;
+const mean=a=>{const v=a.filter(finite);return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
+const date=t=>finite(t)?new Date(t*1000).toLocaleString('zh-CN',{hour12:false}):missing;
+const duration=t=>finite(t)?(t>=3600?Math.floor(t/3600)+' 小时 ':'')+(t>=60?Math.floor(t/60)%60+' 分 ':'')+fmt(t%60,1)+' 秒':missing;
+const memory=x=>finite(x)?'<span class="'+(x<10?'bad':'good')+'">'+fmt(x,2)+'%</span>':missing;
+const rate=x=>finite(x)?x.toFixed(8).replace(/(\.\d{6}\d*?)0+$/,'$1'):missing;
+const blank=s=>'<div class="empty">'+esc(s)+'</div>';
+const meter=(x,color='good',short=false)=>finite(x)?'<div class="track '+color+(short?' short':'')+'"><i style="width:'+Math.max(0,Math.min(100,x*100))+'%"></i></div>':'';
+const table=(heads,body)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr'+(row.selected?' class="selected"':'')+'>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+function options(id,pairs,value){
+  $(id).innerHTML=pairs.map(([k,name])=>'<option value="'+esc(k)+'">'+esc(name)+'</option>').join('');
+  if(pairs.some(([k])=>k===value))$(id).value=value;
+}
+let ui={};
+try{ui=JSON.parse(sessionStorage.getItem('dash442b:'+location.pathname)||'{}')}catch{}
+function persist(){
+  ui.y=window.scrollY;ui.history=$('history').open;
+  try{sessionStorage.setItem('dash442b:'+location.pathname,JSON.stringify(ui))}catch{}
+}
+const byRun=new Map();
+const keyLR=id=>/^lr\d+_CL$/.test(id)?Number(id.slice(2,-3))/1e6:null;
+function record(id){
+  if(!byRun.has(id)){
+    const stage=id==='full_CL'?'full':id.startsWith('perf')?'perf':id.startsWith('lr')?'lr':'final';
+    byRun.set(id,{id,stage,initialLR:keyLR(id),checks:[],samples:[]});
+  }
+  return byRun.get(id);
+}
+for(const [i,e] of events.entries()){
+  if(!e.run)continue;
+  if(e.kind==='note'&&/^(lr\d+|perf\d+|full)$/.test(e.run)){
+    const lr=String(e.msg||'').match(/初始学习率\s*([\d.eE+-]+)/);
+    if(!lr)continue;
+    const r=record(e.run+'_CL'), parallel=e.msg.match(/([\d,]+)\s*并行/);
+    if(finite(+lr[1]))r.initialLR=+lr[1];
+    if(parallel)r.n=Number(parallel[1].replaceAll(',',''));
+    r.kind='note';r.ts=e.ts;r.time=i;
+    continue;
+  }
+  if(!['start','train','perf','check','end'].includes(e.kind))continue;
+  const r=record(String(e.run));
+  if(e.stage==='perf'||e.stage==='final')r.stage=e.stage;
+  for(const f of ['n','rounds','step','sps','seconds','reward','kl','params','kind','ts','gpu_pct','total_mib'])
+    if(e[f]!=null)r[f]=e[f];
+  for(const f of ['free_pct','min_free_mib'])if(finite(e[f]))r[f]=Math.min(e[f],r[f]??Infinity);
+  if(e.kind==='train'&&finite(e.lr)){r.lr=e.lr;r.lrStep=e.step}
+  r.time=i;
+  if(e.kind==='check')r.checks.push(e);
+  if(e.kind==='train')r.samples.push(e);
+  if(e.kind==='perf')r.perf=e;
+}
+const records=[...byRun.values()];
+const full=byRun.get('full_CL');
+const pilot=records.find(r=>r.stage==='lr'&&finite(r.initialLR)&&r.initialLR===full?.initialLR);
+const trainingFor=r=>r.id==='复验_full'?full:r.id==='复验_pilot'?pilot:r.stage==='final'?null:r;
+const initial=r=>r.stage==='final'?last(byRun.get('U43')?.checks||[]):r.checks.find(c=>c.step===0);
+function rows(c,group){
+  return Object.entries(c?.items||{}).filter(([k,m])=>m&&typeof m==='object'&&(!group||m.group===group));
+}
+function baseRate(base,k,m){
+  const b=base?.items?.[k];
+  return b&&b.group===m.group&&finite(b.pass_rate)?b.pass_rate:null;
+}
+function metric(c,key,base){
+  if(finite(c?.[key]))return c[key];
+  if(key!=='forgot')return mean(rows(c,key).map(([,m])=>m.pass_rate));
+  const old=rows(c,'old');
+  if(!old.length||old.some(([k,m])=>!finite(m.pass_rate)||!finite(baseRate(base,k,m))))return null;
+  return mean(old.map(([k,m])=>Math.max(0,baseRate(base,k,m)-m.pass_rate)));
+}
+for(const r of records){
+  if(r.stage==='perf'&&r.kind==='end'&&!r.perf){r.sps=null;r.kind='提前停止'}
+  r.check=last(r.checks);r.baseline=initial(r);
+  if(r.perf)r.sps=r.perf.sps;
+  if(!r.samples.length&&r.sps===0)r.sps=null;
+  if(r.stage==='final'){
+    if(['复验_CS','复验_CL'].includes(r.id))r.initialLR=.000075;
+    if(['复验_full','复验_pilot'].includes(r.id))r.initialLR=full?.initialLR;
+  }
+  for(const f of rateKeys)r[f]=metric(r.check,f,r.baseline);
+}
+const recent=last(events),finished=recent?.kind==='done'&&recent.run==='full';
+$('event').innerHTML='<time class="muted">'+date(recent?.ts)+'　'+esc(recent?.run)+' '+esc(kindLabels[recent?.kind]||'')+'</time><p class="message">'+esc(recent?.msg||(!recent?'等待首条实验记录':'实验进度已更新'))+'</p>';
+if(finished)$('selection').innerHTML='<a href="./profile.json">训练配置</a><a href="./review/audit.json">逐项复验</a><a href="./dance/full/results.json">舞蹈回归</a><a href="../../../media/recordings/Anon_H1_U442b.mp4">720P 对比</a>';
+if(data.skipped.length)$('invalid').textContent='已跳过未写完或格式异常的记录，行号 '+data.skipped.slice(-10).join('、');
+$('stamp').textContent='生成于 '+date(data.generated)+'　·　'+fmt(events.length)+' 条记录';
+$('log').innerHTML=events.slice(-150).reverse().map(e=>'<div><small>'+date(e.ts)+'</small><b>'+esc(e.run)+' '+esc(kindLabels[e.kind]||e.kind)+'</b><span>'+esc(e.msg||('第 '+fmt(e.step)+' 轮'))+'</span></div>').join('')||blank('尚无记录');
+$('history').open=!!ui.history;
+options('stage',[['','全部阶段'],...Object.entries(stageLabels)],ui.stage);
+options('group',[['','全部分组'],...groupKeys.map(k=>[k,labels[k]])],ui.group);
+options('trend',Object.entries(series),ui.trend);
+for(const id of ['order','movement','search'])if(ui[id])$(id).value=ui[id];
+function plot(id,curves,percent=false){
+  const all=curves.flatMap(c=>c.points),box=$(id);
+  if(!all.length){box.innerHTML=blank(percent?'等待检查点数据':'等待实测指标');return}
+  const xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);
+  const lo=Math.min(...xs),hi=Math.max(...xs);
+  let low=percent?0:Math.min(...ys),high=percent?1:Math.max(...ys);
+  if(high===low){const pad=Math.max(Math.abs(high)*.05,1.e-6);high+=pad;low-=pad}
+  const X=x=>hi===lo?326:66+516*(x-lo)/(hi-lo),Y=y=>164-144*(y-low)/(high-low);
+  const pretty=y=>percent?fmt(y*100)+'%':Math.abs(y)<.01&&y!==0?y.toExponential(3):fmt(y,Math.abs(high-low)>25?0:3);
+  let s='<svg viewBox="0 0 610 200" role="img" aria-label="'+esc(curves.map(c=>c.label).join('、')+' 随轮数变化')+'">';
+  for(let i=0;i<=4;i++){
+    const y=low+(high-low)*i/4;
+    s+='<path stroke="#2d4155" d="M66 '+Y(y)+'H582"/><text x="59" y="'+(Y(y)+4)+'" text-anchor="end">'+pretty(y)+'</text>';
+  }
+  for(const x of new Set([lo,Math.round((lo+hi)/2),hi]))s+='<text x="'+X(x)+'" y="188" text-anchor="middle">'+fmt(x)+' 轮</text>';
+  for(const c of curves){
+    const pts=c.points.map(([x,y])=>X(x)+','+Y(y)).join(' ');
+    s+='<polyline fill="none" stroke="'+c.color+'" stroke-width="2.6" points="'+pts+'"/>';
+    const dots=c.points.length>120?[last(c.points)]:c.points;
+    for(const [x,y] of dots)s+='<circle r="3.5" cx="'+X(x)+'" cy="'+Y(y)+'" fill="'+c.color+'"><title>'+esc(c.label)+' · '+fmt(x)+' 轮 · '+(percent?pct(y):pretty(y))+'</title></circle>';
+  }
+  box.innerHTML='<div class="flex hint">'+curves.filter(c=>c.points.length).map(c=>'<span class="key" style="color:'+c.color+'">'+esc(c.label)+' '+(percent?pct(last(c.points)[1]):pretty(last(c.points)[1]))+'</span>').join('')+'</div>'+s+'</svg>';
+}
+function stat(title,value,foot,style=''){return '<div class="stat"><h3>'+title+'</h3><b class="'+style+'">'+value+'</b><small>'+foot+'</small></div>'}
+function render(){
+  const filtered=records.filter(r=>!ui.stage||ui.stage===r.stage).sort((a,b)=>b.time-a.time);
+  const focus=filtered.find(r=>r.id===ui.run)||(finished&&filtered.find(r=>r.id==='复验_full'))||filtered[0];
+  options('run',[['','自动跟随'],...filtered.map(r=>[r.id,r.id])],ui.run);
+  $('scope').textContent=fmt(filtered.length)+' 个实验'+(focus?'　当前 '+focus.id:'');
+  document.querySelectorAll('.experiment').forEach(e=>e.textContent=focus?.id||missing);
+  const order=$('order').value;
+  const ordered=filtered.slice().sort((a,b)=>finite(a[order])&&finite(b[order])?(order==='forgot'?1:-1)*(a[order]-b[order]):Number(finite(b[order]))-Number(finite(a[order])));
+  const present=rateKeys.filter(k=>filtered.some(r=>finite(r[k])));
+  const speed=Math.max(1,...filtered.map(r=>r.sps||0));
+  const compare=ordered.map(r=>{
+    const row=['<button class="pick" data-run="'+esc(r.id)+'">'+esc(r.id)+'</button>',esc(stageLabels[r.stage]||r.stage||missing),rate(r.initialLR),rate(r.lr),fmt(r.n),
+      fmt(r.step)+(finite(r.rounds)?' / '+fmt(r.rounds):''),fmt(r.params),fmt(r.sps)+meter(r.sps/speed,'blue',true),memory(r.free_pct),duration(r.seconds),
+      ...present.map(f=>pct(r[f])),esc(kindLabels[r.kind]||r.kind)];
+    row.selected=r===focus;return row;
+  });
+  $('compare').innerHTML=compare.length?table(['实验','阶段','初始学习率','动态学习率','并行 / 环境','轮次','参数量','转移 / 秒','显存余量','训练时间',...present.map(k=>labels[k]),'记录'],compare):blank(records.length?'当前筛选没有匹配的实验':'等待实验启动');
+  const r=focus||{checks:[],samples:[]},lastCheck=r.check;
+  const training=trainingFor(r),t=training||{},isFinal=r.stage==='final';
+  const progress=finite(r.step)&&r.rounds>0?r.step/r.rounds:null;
+  const cards=[];
+  if(isFinal)cards.push(stat('复验环境',fmt(r.n),fmt(rows(lastCheck).length)+' 条动作 · 同位置对照','blue'));
+  else cards.push(stat('已训练轮数',fmt(r.step)+(finite(r.rounds)?' / '+fmt(r.rounds):''),meter(progress)+(stageLabels[r.stage]||'等待启动')));
+  if(r.id!=='U43')cards.push(stat('初始学习率',rate(r.initialLR),isFinal?'对应训练配置':'策略网络'));
+  if(training){
+    cards.push(stat(isFinal?'训练末次学习率':'动态学习率',rate(t.lr),finite(t.lrStep)?'第 '+fmt(t.lrStep)+' 轮上报':'等待训练上报','good'),
+      stat('训练并行数',fmt(t.n),finite(t.n)?fmt(t.n*24)+' 条转移 / 轮':'每环境 24 步'),
+      stat('显存最低余量',memory(t.free_pct),finite(t.min_free_mib)?fmt(t.min_free_mib)+' / '+fmt(t.total_mib)+' MiB':'目标 ≥ 10%'),
+      stat('训练吞吐',fmt(t.sps),'控制转移 / 秒'+(t.perf?' · 预热后':''),'blue'));
+    if(finite(t.gpu_pct))cards.push(stat('GPU 平均利用率',fmt(t.gpu_pct,1)+'%',duration(t.seconds)+' 训练用时'));
+  }
+  for(const k of rateKeys)if(finite(r[k])){
+    const foot=k==='forgot'?'旧动作降幅均值':fmt(rows(lastCheck,k).length)+' 条动作';
+    cards.push(stat(labels[k]+(k==='forgot'?'率':'通过率'),pct(r[k]),foot+(isFinal?'':' · 第 '+fmt(lastCheck?.step)+' 轮'),k==='forgot'?(r[k]>0?'warn':''):'good'));
+  }
+  if(!isFinal&&finite(r.reward))cards.push(stat('训练回报',fmt(r.reward,3),'KL '+fmt(r.kl,5)));
+  $('stats').innerHTML=focus?cards.join(''):'';
+  plot('rates',rateKeys.map(k=>({label:labels[k],color:colors[k],points:r.checks.map(c=>[c.step,metric(c,k,r.baseline)]).filter(p=>p.every(finite))})),true);
+  const key=$('trend').value;
+  $('trainingRun').textContent=t.id||'';
+  if(isFinal&&!training)$('training').innerHTML=blank('此对照仅记录复验成绩');
+  else plot('training',[{label:series[key],color:'#87befa',points:(t.samples||[]).map(e=>[e.step,e[key]]).filter(p=>p.every(finite))}]);
+  options('point',[['','最新检查点'],...r.checks.map((c,i)=>[String(i),'第 '+fmt(c.step)+' 轮']).reverse()],ui.point);
+  const c=$('point').value===''?lastCheck:r.checks[Number($('point').value)],base=r.baseline;
+  const groups=[],allItems=rows(c),showComplete=allItems.some(([,m])=>finite(m.completed));
+  const showReps=allItems.some(([,m])=>finite(m.reps)),showOrigin=allItems.some(([,m])=>typeof m.at_origin==='boolean');
+  for(const k of groupKeys){
+    const part=rows(c,k),v=metric(c,k,base);
+    if(!finite(v)&&!part.length)continue;
+    const matched=part.map(([id,m])=>[baseRate(base,id,m),m.pass_rate]).filter(p=>p.every(finite));
+    const before=matched.length===part.length&&part.length?mean(matched.map(p=>p[0])):null;
+    groups.push([labels[k],part.length?fmt(part.length):missing,
+      ...(showComplete?[pct(mean(part.map(([,m])=>m.completed)))]:[]),
+      pct(before),pct(v)+meter(v,'good',true),
+      sign(finite(before)&&finite(v)?v-before:null),matched.length?fmt(matched.filter(([a,b])=>b<a).length):missing,
+      fmt(mean(part.map(([,m])=>finite(m.xy)?m.xy*100:null)),2),fmt(mean(part.map(([,m])=>m.q)),2)]);
+  }
+  $('groups').innerHTML=groups.length?table(['动作组','动作数',...(showComplete?['完整执行率']:[]),'基准通过率','当前通过率','变化（百分点）','下降动作数','平面误差 cm','关节误差 °'],groups):blank('尚无分组验收数据');
+  $('definition').textContent='通过率按动作等权平均。遗忘率为旧动作通过率逐条下降的正值均值，提升不抵消下降。基准为'+(r.stage==='final'?'最终验收的 U4.3 对照组。':'本次实验第 0 轮。')+
+    (Array.isArray(c?.lost)?'其中 '+c.lost.length+' 条旧动作由通过率 ≥ 50% 降至 < 50%。':'')+'缺失数据用横线表示。';
+  const query=$('search').value.trim().toLowerCase();
+  const details=rows(c,$('group').value).map(([id,m])=>{
+    const b=baseRate(base,id,m),d=finite(b)&&finite(m.pass_rate)?m.pass_rate-b:null;
+    return {id,m,b,d};
+  }).filter(({id,m,b,d})=>[id,m.name].join(' ').toLowerCase().includes(query)&&
+    (!ui.movement||(ui.movement==='down'&&d<0)||(ui.movement==='up'&&d>0)||
+     (ui.movement==='lost'&&m.group==='old'&&b>=.5&&finite(m.pass_rate)&&m.pass_rate<.5)||
+     (ui.movement==='miss'&&finite(m.pass_rate)&&m.pass_rate<1)));
+  details.sort((a,b)=>(a.d??Infinity)-(b.d??Infinity)||a.id.localeCompare(b.id));
+  $('items').innerHTML=details.length?table(['编号','名称','分组',...(showReps?['重复数']:[]),...(showComplete?['完整执行率']:[]),'基准','当前','变化（百分点）',...(showOrigin?['首个环境']:[]),'平均 / 计划步','平面误差 cm','关节误差 °'],
+    details.map(({id,m,b,d})=>[esc(id),'<div class="long left">'+esc(m.name)+'</div>',esc(labels[m.group]||m.group),
+      ...(showReps?[fmt(m.reps)]:[]),...(showComplete?[pct(m.completed)]:[]),pct(b),pct(m.pass_rate),sign(d),
+      ...(showOrigin?[typeof m.at_origin==='boolean'?(m.at_origin?'<span class="good">通过</span>':'<span class="warn">未通过</span>'):missing]:[]),
+      fmt(m.steps,1)+' / '+fmt(m.planned),fmt(finite(m.xy)?100*m.xy:null,2),fmt(m.q,2)]))
+    :blank(rows(c).length?'没有匹配的动作':'当前检查点暂无动作明细');
+  $('count').textContent='显示 '+fmt(details.length)+' / '+fmt(rows(c).length)+' 条动作，优先列出通过率下降最多的动作。';
+}
+for(const id of ['stage','run','order','trend','point','group','movement','search']){
+  $(id).addEventListener(id==='search'?'input':'change',()=>{
+    ui[id]=$(id).value;
+    if(id==='stage')ui.run='';
+    if(['stage','run'].includes(id))ui.point='';
+    persist();render();
+  });
+}
+$('compare').addEventListener('click',e=>{
+  const btn=e.target.closest('[data-run]');if(!btn)return;
+  ui.run=btn.dataset.run;ui.point='';persist();render();
+});
+$('reset').onclick=()=>{for(const id of ['stage','run','point','group','movement','search']){ui[id]='';$(id).value=''}persist();render()};
+function refresh(){persist();location.reload()}
+$('refresh').onclick=refresh;
+let due=Date.now()+8000;
+function status(){
+  const elapsed=recent&&finite(recent.ts)?Math.max(0,Date.now()/1000-recent.ts):0;
+  const stale=elapsed>90&&!finished;
+  $('state').className='tag '+(finished||!recent?'idle':stale?'stale':'');
+  const held=ui.paused||document.activeElement?.tagName==='INPUT';
+  const remaining=Math.ceil((due-Date.now())/1000);
+  $('state').textContent=finished?'实验已完成':(!recent?'等待事件':stale?'已 '+Math.floor(elapsed/60)+' 分钟无更新':'跟踪中')+' · '+(held?'暂停刷新':Math.max(0,remaining)+' 秒刷新');
+  $('pause').textContent=ui.paused?'继续刷新':'暂停刷新';$('pause').disabled=finished;
+  if(held)due=Date.now()+8000;
+  if(!finished&&!held&&remaining<=0)refresh();
+}
+$('pause').onclick=()=>{ui.paused=!ui.paused;persist();due=Date.now()+8000;status()};
+window.addEventListener('pagehide',persist);
+render();status();
+if(ui.y)requestAnimationFrame(()=>window.scrollTo(0,ui.y));
+if(!finished)setInterval(status,1000);
+</script>
+</html>

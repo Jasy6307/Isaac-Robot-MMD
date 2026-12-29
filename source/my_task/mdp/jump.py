@@ -1,6 +1,8 @@
 """Phase-aware specialist terms. The reference clock is never paused."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import torch
 from source import sim_compat
 from source.my_task.motion_reference import motion_steps, get_or_create_motion_buffer
@@ -35,8 +37,25 @@ def ground_forces(env):
     return torch.stack(values, dim=-1)
 
 
+@contextmanager
+def reuse_full_step_ground_contacts(env):
+    """Share the contact mask while one training reward reads the current state."""
+    if getattr(env, "_reward_ground_contacts_cache", None) is not None:
+        yield
+        return
+    env._reward_ground_contacts_cache = {}
+    try:
+        yield
+    finally:
+        del env._reward_ground_contacts_cache
+
+
 def full_step_ground_contacts(env):
     """A foot is in contact if any physics substep in the control step touched."""
+    cache = getattr(env, "_reward_ground_contacts_cache", None)
+    if cache is not None and "contacts" in cache:
+        return cache["contacts"]
+
     values = []
     for side in ("left", "right"):
         history = env.scene[f"jump_{side}_ground"].data.normal_force_matrix_w_history
@@ -47,7 +66,10 @@ def full_step_ground_contacts(env):
             raise RuntimeError("Ground history is shorter than one control step")
         force = force[:, :int(env.cfg.decimation)].sum(dim=3)[:, :, 0]
         values.append((torch.linalg.vector_norm(force, dim=-1) >= 5.).any(dim=1))
-    return torch.stack(values, dim=-1)
+    contacts = torch.stack(values, dim=-1)
+    if cache is not None:
+        cache["contacts"] = contacts
+    return contacts
 
 
 def jump_observation(env, h5_path, window_seconds):

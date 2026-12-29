@@ -41,12 +41,16 @@ export material cel_studio(
     uniform float matte_fill = 0.0,
     uniform bool simple_band = false,
     uniform int shadow_palette = 0,
-    uniform float fabric_shadow_darken = 0.0
+    uniform float fabric_shadow_darken = 0.0,
+    uniform bool soften_shoe_shadow = false
 ) = let {
     float3 uv = state::texture_coordinate(0);
     float4 rgba = tex::texture_isvalid(albedo)
         ? tex::lookup_float4(albedo, float2(uv.x, uv.y)) : float4(1.0);
-    color pigment = color(rgba.x, rgba.y, rgba.z) * base_color;
+    color texture_paint = color(rgba.x, rgba.y, rgba.z);
+    float exterior = soften_shoe_shadow ? scene::data_lookup_float("shoe_shadow_cleanup", 0.0) : 0.0;
+    float dark_paint = 1.0 - math::smoothstep(0.40, 0.72, shadow_luminance(texture_paint));
+    color pigment = math::lerp(texture_paint, color(0.92), exterior * dark_paint) * base_color;
     float3 n = math::normalize(state::transform_normal(
         state::coordinate_internal, state::coordinate_world, state::normal()));
     float3 key = math::normalize(face_shaping ? float3(-0.46, -0.77, 0.48)

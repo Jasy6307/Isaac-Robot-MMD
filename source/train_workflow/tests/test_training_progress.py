@@ -105,6 +105,7 @@ class ProgressTests(unittest.TestCase):
                 with p:raise RuntimeError("example")
             self.assertEqual(logger.log,original)
             state=json.loads((Path(directory)/"training_status.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["workflow_version"], "V5")
             self.assertEqual(state["phase"],"failed")
             self.assertIn("RuntimeError: example",state["error"])
 
@@ -158,6 +159,18 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(state["stage_completed"],1)
         self.assertTrue(any("合格片段 9/10" in line for line in lines))
         self.assertEqual(logger.calls[-1]["total_it"],750)
+
+    def test_extended_course_progress_reports_sixty_second_clips_and_four_stages(self):
+        logger, lines = FakeLogger(), []
+        progress = TrainingProgress(logger, start=2890, total=None, initial_progress=.70, initial_stage="extended",
+                                    motion_seconds=199.13, reference_seconds=197.13, emit=lines.append)
+        with progress:
+            self.assertEqual(progress.snapshot()["stage_name"], "超长片段")
+            progress.set_block(done=0, count=110, stage="extended", strength=1., learning_rate=.0001, next_probe=410)
+            progress.emit_quality()
+        self.assertTrue(any("3/4 超长片段" in line and "60.00s" in line for line in lines))
+        self.assertTrue(any("门槛 95%" in line and "0/3" in line for line in lines))
+        self.assertEqual(progress.snapshot()["next_coverage_at_cumulative_completed"], 3300)
 
     def test_manual_interrupt_is_stopped_instead_of_failed_and_restores_logger(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -326,6 +326,7 @@ class G1VmdTrainBaseEnvCfg(ManagerBasedRLEnvCfg):
     rewards: RewardsCfg = RewardsCfg()
     terminations: TerminationsCfg = TerminationsCfg()
     events: EventCfg = EventCfg()
+    full_neck_reference: bool = False
 
     def __post_init__(self) -> None:
         super().__post_init__()

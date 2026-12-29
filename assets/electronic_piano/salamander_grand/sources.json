@@ -1,0 +1,115 @@
+{
+  "author": "Alexander Holm",
+  "title": "Salamander Grand Piano",
+  "instrument": "Yamaha C5",
+  "redistribution": "https://tonejs.github.io/audio/salamander/",
+  "license": "https://creativecommons.org/licenses/by/3.0/",
+  "changes": "48 kHz stereo PCM, leading silence trimmed, first five seconds per sample",
+  "notes": {
+    "36": {
+      "source": "C2.ogg",
+      "original_sha256": "68fab6a76ca8f38477e21da0cced8f82cb4511352920d9b972026f198e7681d4",
+      "removed_leading_ms": 6.0
+    },
+    "39": {
+      "source": "Ds2.ogg",
+      "original_sha256": "67b2f0226935ce5abffdeafc1bf9192983c14e50c2f6928dd953fc83a8887352",
+      "removed_leading_ms": 7.0
+    },
+    "42": {
+      "source": "Fs2.ogg",
+      "original_sha256": "a61ff7a98f7b81a482052ff6d6cbeb2ed7a882bc9bf2adeb09ca2d711074861a",
+      "removed_leading_ms": 4.0
+    },
+    "45": {
+      "source": "A2.ogg",
+      "original_sha256": "0815bcf27821edcaf62dac8841249e3e9a2fdc90f8f53369c167db02b4b0d6d6",
+      "removed_leading_ms": 8.0
+    },
+    "48": {
+      "source": "C3.ogg",
+      "original_sha256": "8485c3dc9aac616a4e37f2cbeec9af104be214795742d66c12f6acc013451b38",
+      "removed_leading_ms": 11.0
+    },
+    "51": {
+      "source": "Ds3.ogg",
+      "original_sha256": "d50ede52eadbc11d5ab0459e1005efa01d173114ae11c514605f2e43a7789b27",
+      "removed_leading_ms": 10.0
+    },
+    "54": {
+      "source": "Fs3.ogg",
+      "original_sha256": "aa77774f7b9bb4d051796fdcfb5a61db6b35c7d9b4e1f0c3df69896dd1b4b015",
+      "removed_leading_ms": 7.0
+    },
+    "57": {
+      "source": "A3.ogg",
+      "original_sha256": "5b35a9b77bd3f192cb6cfc6ade81d6bc8b589b540818fff0ad3223b199d0a76f",
+      "removed_leading_ms": 10.0
+    },
+    "60": {
+      "source": "C4.ogg",
+      "original_sha256": "2be981a53705511b8d3d6087a5fa360d676c2f406cc5a6f0698a9c6473fa83a3",
+      "removed_leading_ms": 12.0
+    },
+    "63": {
+      "source": "Ds4.ogg",
+      "original_sha256": "51ef26e11a73aab5ba0b9104f660036a5d6cc23e847c3e18a50cfc334d796062",
+      "removed_leading_ms": 11.0
+    },
+    "66": {
+      "source": "Fs4.ogg",
+      "original_sha256": "1b75e47f852f215612acfbe3698ede653b01f6cfc5469f4d4c5a8da93d96c34e",
+      "removed_leading_ms": 13.0
+    },
+    "69": {
+      "source": "A4.ogg",
+      "original_sha256": "cdcc20a09e671254b36df895d75085881eba1f46e546bb4e0aaa521ca7f3b175",
+      "removed_leading_ms": 11.0
+    },
+    "72": {
+      "source": "C5.ogg",
+      "original_sha256": "9d428f292793d02923912289827527a1bd99ed7d36bf388780519e498d8f3fad",
+      "removed_leading_ms": 8.0
+    },
+    "75": {
+      "source": "Ds5.ogg",
+      "original_sha256": "8cf89a06dd01efb3ef4aba33238ddd0ac5d06a3fa995512b98aa2e12b36f800a",
+      "removed_leading_ms": 13.0
+    },
+    "78": {
+      "source": "Fs5.ogg",
+      "original_sha256": "a23b0e9fab39906a7e6f22b529f93e1e61830540fa18680ad73c8bc353f6cc24",
+      "removed_leading_ms": 11.0
+    },
+    "81": {
+      "source": "A5.ogg",
+      "original_sha256": "c240903dc12e992af240ea38c550ee7915247a2f03b1141626695ed7c929e356",
+      "removed_leading_ms": 9.0
+    },
+    "84": {
+      "source": "C6.ogg",
+      "original_sha256": "ade52fe2a605b70e752eaf47559be4f495b78d2872f5f1a1a299dfa3617a3be5",
+      "removed_leading_ms": 9.0
+    },
+    "87": {
+      "source": "Ds6.ogg",
+      "original_sha256": "a78d905588afe818a9e615af970ef360ff4a107d6cf8f49af046fbc58ecc0102",
+      "removed_leading_ms": 7.0
+    },
+    "90": {
+      "source": "Fs6.ogg",
+      "original_sha256": "1c743220a68139f370086214ef483f9884d61c2d5fb0c40b69e1ca561a2bc142",
+      "removed_leading_ms": 7.0
+    },
+    "93": {
+      "source": "A6.ogg",
+      "original_sha256": "25b2fe436de89efdc75a63dd87c01180fe7a4391802a163112ad4f927a0650ac",
+      "removed_leading_ms": 10.0
+    },
+    "96": {
+      "source": "C7.ogg",
+      "original_sha256": "8fc9a09e1be46ea109de4766958fd33c8f1fe6992f1498f77351d835b865ac53",
+      "removed_leading_ms": 7.0
+    }
+  }
+}

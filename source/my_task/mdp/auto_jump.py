@@ -205,8 +205,10 @@ def support_metrics(env):
                 missing_feet=expected & ~contacts, contacts=contacts)
 
 
-def swing_metrics(env):
+def swing_height_error(env):
     """Reference ankle-height difference; invariant to global root translation."""
+    from source.train_workflow.utils.reference_objectives import swing_gap_error
+
     report = env.cfg.auto_jump_report
     if not report.get("swing_feet"):
         raise ValueError("Swing tracking requires a freshly analyzed reference (version 5+)")
@@ -221,8 +223,11 @@ def swing_metrics(env):
     indices = (motion_steps(env).float() * env.step_dt * report["fps"]).long().clamp(0, len(table)-1)
     expected = table[indices] & ~jump.phases(env).any(-1)[:, None]
     heights = env.scene["robot"].data.body_link_pose_w.torch[:, ids, 2]
-    actual_gap = heights - heights.flip(-1)
-    error = torch.where(expected, (actual_gap - gaps[indices]).abs(), 0.).amax(-1)
+    return expected, swing_gap_error(heights, gaps[indices], expected)
+
+
+def swing_metrics(env):
+    expected, error = swing_height_error(env)
     contacts = jump.full_step_ground_contacts(env)
     early = (expected & contacts).any(-1)
     return dict(required=expected.any(-1), error_m=error, early_contact=early)
@@ -235,6 +240,27 @@ def swing_height_tracking(env):
 
 def swing_early_contact(env):
     return swing_metrics(env)["early_contact"].float()
+
+
+def high_lift_imitation(env):
+    """Penalize deviation from the demonstrated height and knee angle."""
+    guide = env.cfg.auto_jump_report["long_practice"]
+    robot = env.scene["robot"]
+    if not hasattr(env, "_high_lift_imitation_targets"):
+        left = robot.body_names.index("left_ankle_roll_link")
+        right = robot.body_names.index("right_ankle_roll_link")
+        knee = robot.joint_names.index("left_knee_joint")
+        targets = torch.tensor(guide["targets"], device=env.device, dtype=torch.float32)
+        env._high_lift_imitation_targets = (targets, left, right, knee)
+    targets, left, right, knee = env._high_lift_imitation_targets
+    step = motion_steps(env) - guide["start_step"]
+    active = (step >= 0) & (step < len(targets))
+    target = targets[step.clamp(0, len(targets) - 1)]
+    height = robot.data.body_link_pose_w.torch[:, :, 2]
+    height_error = ((height[:, left] - height[:, right] - target[:, 0]) / .15).abs()
+    knee_error = ((robot.data.joint_pos.torch[:, knee] - target[:, 1]) / .35).abs()
+    error = .5 * (height_error + knee_error)
+    return -active.float() * error.clamp_max(6.)
 
 
 def _support_details(env, h5_path, window_seconds):

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 H1 · U4.4 防遗忘与扩容实测</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#66e4ca;--soft:#a8bbd3;--rim:#2a3a51;--warm:#ffad98}
+body{margin:0;background:#0b111c;color:#edf4fe;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1610px;margin:auto;padding:22px clamp(12px,2.5vw,42px)}
+header,.row,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.between{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:17px}
+small,.small,footer{font-size:13px;color:var(--soft)}
+mark{padding:3px 9px;color:var(--mint);background:#1c363d;font-weight:600;border-radius:6px}
+nav{margin:17px 0 15px}
+button,select{font:inherit;color:inherit;background:#19273b;border:1px solid #354962;padding:6px 11px;border-radius:7px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button:hover,select:hover{border-color:#80dcca}
+button[aria-pressed=true]{color:#9ef1de;background:#183941;border-color:#5ac6b5}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--mint)}
+.cols{display:grid;grid-template-columns:minmax(0,2.35fr) minmax(345px,1fr);gap:14px;align-items:start}
+article,aside{background:#131e2f;border:1px solid var(--rim);border-radius:12px;overflow:hidden}
+video{width:100%;aspect-ratio:16/9;display:block;background:#060d16;cursor:pointer}
+aside,.pad{padding:15px}
+.modes{padding:11px 14px;border-bottom:1px solid var(--rim)}
+.modes button,.controls button{font-size:13px}
+.controls{gap:6px}
+#play{background:var(--mint);border-color:transparent;color:#10242a;font-weight:700;min-width:64px}
+#seek{width:100%;margin:0 0 10px;accent-color:var(--mint);cursor:pointer}
+#clock{font-size:13px;margin-left:auto}
+.dim{color:var(--soft)}a{color:#8ae4d5;text-underline-offset:3px}
+#hint{margin-top:11px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 15px}
+th,td{text-align:right;padding:7px 0;border-bottom:1px solid var(--rim)}
+th{font-weight:500;color:var(--soft)}
+th:first-child,td:first-child{text-align:left}
+.bad,#error{color:var(--warm)}.good{color:var(--mint)}
+canvas{width:100%;height:164px;margin:10px 0 4px;display:block;cursor:crosshair}
+#measure{max-width:100%;font-size:13px;padding:5px 8px}
+#now{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:13px}
+#now div{background:#0e1726;border-radius:6px;padding:6px 9px}
+#now strong{display:block;font-size:15px}
+#detail{font-size:13px;margin-top:12px;padding:10px 12px;background:#1a2a40;border-left:3px solid var(--mint);border-radius:0 6px 6px 0}
+footer{margin-top:14px;gap:8px 22px}
+summary{cursor:pointer;color:#b9d2ed}details{margin-top:12px}
+@media(max-width:1020px){.cols{grid-template-columns:1fr}canvas{height:200px}main{padding-block:14px}}
+@media(max-width:560px){h1{font-size:19px}nav{display:grid;grid-template-columns:1fr 1fr;gap:5px}nav button{padding:7px 1px;font-size:12px}aside,.pad,.modes{padding:10px}.modes button,.controls button{padding:5px 7px;font-size:12px}#clock{margin-left:0;font-size:12px}th,td{font-size:12px}}
+
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+nav button{height:100%;padding:7px 4px;overflow-wrap:anywhere}
+#now{grid-template-columns:repeat(3,minmax(0,1fr))}
+#now div{padding:7px;overflow-wrap:anywhere}
+#now strong{font-size:16px}
+#name{overflow-wrap:anywhere}
+#results td{white-space:nowrap}
+@media(max-width:1080px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){nav{grid-template-columns:repeat(2,minmax(0,1fr))}#now strong{font-size:14px}#now div{padding:4px}}
+</style>
+<main>
+ <header>
+  <div class="row"><mark>U4.4</mark><h1>爱音 H1 防遗忘与扩容实测</h1></div>
+  <small>6 个动作　·　同一原点单次实测　·　Isaac Sim 120 / 30 Hz</small>
+ </header>
+ <nav id="songs" aria-label="选择动作"></nav>
+ <div class="cols">
+  <article>
+   <div class="row between modes">
+    <div id="modes" class="row">
+     <button data-mode="forget">防遗忘对比</button><button data-mode="size">模型扩容对比</button>
+    </div>
+    <a id="file" class="small" target="_blank" rel="noopener">打开 MP4 ↗</a>
+   </div>
+   <video id="film" playsinline muted preload="auto" aria-label="防遗忘与扩容实测，点击播放或暂停"></video>
+   <div class="pad">
+    <input type="range" id="seek" min="1" max="180" value="1" step="1" aria-label="当前仿真步">
+    <div class="row controls">
+     <button id="play">播放</button><button id="prev">前一步</button><button id="next">后一步</button>
+     <button id="near">首次终止前 0.5 秒</button><small id="clock"></small>
+    </div>
+    <p class="small" id="hint"></p>
+    <p id="error" role="status"></p>
+   </div>
+  </article>
+  <aside>
+   <div class="row between"><h2 id="name"></h2><small id="phase"></small></div>
+   <table><thead><tr><th>策略</th><th>实测 / 计划</th><th>骨盆 cm</th><th>关节 °</th><th>单次判定</th></tr></thead>
+    <tbody id="results"></tbody></table>
+   <div class="row between">
+    <select id="measure" aria-label="曲线指标">
+     <option>骨盆水平误差 · cm</option><option>关节平均误差 · °</option>
+     <option>左脚竖直力 · N</option><option>右脚竖直力 · N</option>
+    </select>
+    <small>点曲线定位</small>
+   </div>
+   <canvas id="plot" aria-label="三列实测曲线，横轴为仿真秒数"></canvas>
+   <div id="now"></div>
+   <p id="detail"></p>
+   <details class="small">
+    <summary>数据与判定说明</summary>
+    <p>每列使用固定仿真原点的一次实测，表中误差按该列实际运行步数取平均。各列运行时长可能不同，单次结果不能代表整组成绩。</p>
+    <p>左右脚竖直力取每个控制步内四次物理采样的均值，大于 5 N 记为承重。分屏跟拍只调整显示位置，误差取自原始实测。</p>
+    <p>每段计划以 2 秒末帧保持结束。出现提前终止时，该列画面定格，实测曲线在终止步截止。</p>
+   </details>
+  </aside>
+ </div>
+ <footer><span>本地无声录像 · 720p · 30 fps</span><span>曲线横轴为仿真秒数，浅色区域为保持阶段。</span><span>切换对比时保留当前动作和控制步。</span></footer>
+</main>
+<script>
+'use strict'
+const data=/*DATA*/
+const colors=data.colors
+let keys=[],names=[],firstStop
+const $=id=>document.getElementById(id),film=$('film'),seek=$('seek'),canvas=$('plot'),ctx=canvas.getContext('2d')
+const text=(id,v)=>$(id).textContent=v
+const lookup=()=>data.clips.findIndex(v=>v.key===location.hash.slice(1).toUpperCase())
+const requested=new URL(location.href).searchParams.get('mode')
+let index=Math.max(0,lookup()),mode=Object.hasOwn(data.videos,requested)?requested:'forget'
+let step=1,loaded=false,pending=false
+const clip=()=>data.clips[index],video=()=>data.videos[mode],part=()=>video().parts[index]
+const playing=()=>!film.paused||pending
+const fmt=n=>Math.abs(n)<.005?'0.00':n.toFixed(2)
+function show(){
+ const c=clip(),p=part()
+ keys=video().tags
+ names=keys.map(k=>k==='U43'?'U4.3':k[0]+' · '+k[1])
+ text('name',c.key+'　'+c.name)
+ $('results').innerHTML=keys.map((k,j)=>{
+  const m=c.items[k]
+  return '<tr><td style="color:'+colors[j]+'">'+names[j]+'</td><td>'+m.frames.length+' / '+p.steps+'</td><td>'+fmt(m.xy_cm)+'</td><td>'+fmt(m.q_deg)+'</td><td class="'+(m.passed?'good':'bad')+'">'+m.verdict+'</td></tr>'
+ }).join('')
+ const scheme=keys[2][0],strategy=scheme+'（'+data.schemes[scheme]+'）'
+ text('detail',mode==='size'?'使用同一方案 '+strategy+'，从左至右为 S、M、L 三种模型规模。':
+  '从左至右为 U4.3 原始策略、A（仅新动作）、'+strategy+'。'+(scheme==='A'?'后两列为同一条记录。':''))
+ text('hint','本段计划 '+(p.steps-60)+' 步动作和 60 步保持。表中误差按各列实测步数取平均，提前终止后该列无新数据。')
+ firstStop=Math.min(...keys.filter(k=>c.items[k].terminated).map(k=>c.items[k].frames.length))
+ $('near').disabled=!Number.isFinite(firstStop)
+ for(const [j,b] of Array.from($('songs').children).entries())b.setAttribute('aria-pressed',j===index)
+ for(const b of $('modes').children)b.setAttribute('aria-pressed',mode===b.dataset.mode)
+ seek.max=p.steps
+ $('file').href=video().name+'#t='+(p.start/30).toFixed(5)+','+((p.start+p.steps)/30).toFixed(5)
+}
+function draw(){
+ const n=part().steps,metric=$('measure').selectedIndex
+ const curves=keys.map(k=>clip().items[k].frames.map(r=>r[metric]))
+ seek.value=step
+ $('prev').disabled=step<=1
+ $('next').disabled=step>=n
+ text('phase',step<=n-60?'动作':'末帧保持')
+ text('clock','第 '+step+' / '+n+' 步　'+(step/30).toFixed(2)+' s')
+ $('now').innerHTML=curves.map((v,j)=>{
+  const item=clip().items[keys[j]],stopped=step>v.length
+  const value=stopped?'已终止':fmt(v[step-1])+(item.terminated&&step===v.length?' · 终止':'')
+  const row=item.frames[step-1]
+  const support=stopped?'无实测':row[4]?(row[5]?'双脚承重':'左脚承重'):(row[5]?'右脚承重':'均未承重')
+  return '<div style="color:'+colors[j]+'">'+names[j]+'<strong>'+value+'</strong><small>'+support+'</small></div>'
+ }).join('')
+ const box=canvas.getBoundingClientRect(),r=devicePixelRatio||1,w=box.width,h=box.height
+ if(!w||!h)return
+ if(canvas.width!==Math.round(w*r)||canvas.height!==Math.round(h*r)){
+  canvas.width=Math.round(w*r);canvas.height=Math.round(h*r)
+ }
+ ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h)
+ const xx=i=>38+(w-48)*i/n
+ const min=Math.floor(Math.min(0,...curves.flat())),max=Math.max(1,Math.ceil(Math.max(...curves.flat())))
+ const yy=v=>h-23-(h-35)*(v-min)/(max-min)
+ ctx.font='11px Segoe UI';ctx.textAlign='right'
+ for(const value of [min,(min+max)/2,max]){
+  const y=yy(value);ctx.fillStyle='#a5b6cf';ctx.fillText(value,33,y+3)
+  ctx.fillStyle='#30425b';ctx.fillRect(38,y,w-48,1)
+ }
+ ctx.fillStyle='#a5b6cf';ctx.textAlign='center'
+ for(let i=0;i<=n;i+=n<60?15:30)ctx.fillText(i/30,xx(i),h-5)
+ if(n>60){ctx.fillStyle='#bcd5ff18';ctx.fillRect(xx(n-60),11,xx(n)-xx(n-60),h-33)}
+ for(const [j,arr] of curves.entries()){
+  ctx.strokeStyle=colors[j];ctx.lineWidth=1.8;ctx.beginPath()
+  arr.forEach((v,i)=>ctx.lineTo(xx(i+1),yy(v)));ctx.stroke()
+  ctx.fillStyle=colors[j];ctx.beginPath()
+  ctx.arc(xx(arr.length),yy(arr.at(-1)),3.1,0,Math.PI*2);ctx.fill()
+ }
+ ctx.fillStyle='#fafbff';ctx.fillRect(xx(step),10,1,h-32)
+}
+function move(i,play=false){
+ const p=part()
+ step=Math.max(1,Math.min(p.steps,Math.round(i)))
+ pending=play
+ film.pause()
+ draw()
+ if(!loaded)return
+ film.currentTime=(p.start+(step-1)+.03)/30
+ pending=false
+ if(play)film.play().catch(e=>{if(e.name!=='AbortError')text('error','无法播放此片段，请点击播放重试。')})
+}
+function load(play=false){
+ film.pause();loaded=false;pending=play
+ text('error','');show()
+ step=Math.min(step,part().steps)
+ draw()
+ film.src=video().name
+}
+function select(j,play){
+ index=j;show();move(1,play)
+}
+for(const [j,c] of data.clips.entries()){
+ const b=document.createElement('button')
+ b.textContent=c.key+'　'+c.name
+ b.onclick=()=>select(j,true)
+ $('songs').append(b)
+}
+for(const b of $('modes').children)b.onclick=()=>{
+ if(mode!==b.dataset.mode){mode=b.dataset.mode;load(playing())}
+}
+$('prev').onclick=()=>move(step-1)
+$('next').onclick=()=>move(step+1)
+$('near').onclick=()=>move(firstStop-15)
+$('measure').onchange=draw
+seek.oninput=()=>move(Number(seek.value))
+canvas.onclick=e=>move((e.offsetX-38)/(canvas.clientWidth-48)*part().steps)
+film.onclick=$('play').onclick=()=>{
+ // Seek back to the last presented frame. A queued video frame may land after pause().
+ if(playing())move(step)
+ else move(step>=part().steps?1:step,true)
+}
+film.onloadedmetadata=()=>{loaded=true;move(step,pending)}
+film.onerror=()=>{pending=false;text('error','无法读取录像。请将页面与两部 MP4 放在同一目录。')}
+film.onplay=()=>text('play','暂停')
+film.onpause=()=>text('play','播放')
+function clock(t){
+ if(!loaded||film.seeking||film.paused)return
+ const f=Math.floor(t*30+.001)
+ const j=video().parts.findIndex(p=>f>=p.start&&f<p.start+p.steps)
+ if(j<0)return
+ const next=1+Math.floor((f-video().parts[j].start))
+ if(j!==index){index=j;show();step=next;draw()}
+ else if(next!==step){step=next;draw()}
+}
+if(film.requestVideoFrameCallback){
+ function frame(t,m){clock(m.mediaTime);film.requestVideoFrameCallback(frame)}
+ film.requestVideoFrameCallback(frame)
+}else{
+ function tick(){clock(film.currentTime);requestAnimationFrame(tick)}
+ requestAnimationFrame(tick)
+}
+film.onended=()=>{index=data.clips.length-1;show();step=part().steps;draw()}
+window.addEventListener('resize',draw)
+window.addEventListener('hashchange',()=>{const j=lookup();if(j>=0)select(j,false)})
+load()
+</script></html>

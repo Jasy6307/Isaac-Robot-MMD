@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 H1 · 动态平衡排查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f8;color:#162d40;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1420px;margin:auto;padding:24px 3vw}h1,p,h3{margin:0}h1{font-size:25px}h3{font-size:16px}small,.muted{font-size:13px;color:#526477}
+header,.line,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav{justify-content:flex-start;margin:18px 0}
+button,select{color:inherit;font:inherit;border:1px solid #ccd5de;padding:6px 13px;background:white;border-radius:7px;cursor:pointer}button[aria-pressed=true]{background:#16394f;color:white}
+article,.panel{background:white;border:1px solid #d9e1e9;border-radius:11px;padding:12px 18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+canvas{width:100%;height:182px;display:block;cursor:crosshair}#legend{display:flex;gap:20px;flex-wrap:wrap;font-weight:600}
+#info{margin-top:6px}input{accent-color:#16394f;flex:1;min-width:150px}a{color:#136d71}
+.values{min-height:20px;display:flex;gap:16px;font-size:14px;flex-wrap:wrap}
+</style>
+<main>
+<header><h1>爱音 H1　动态平衡排查</h1><small>Isaac Sim　120 / 30 Hz　·　冻结权重　·　修复后参考</small></header>
+<nav id="songs"></nav>
+<div class="panel">
+<div class="line"><div id="legend"></div><select id="choice" aria-label="选择对照"></select></div>
+<p id="info" class="muted"></p>
+<div class="line" style="margin-top:12px"><button id="back">上一步</button><input type="range" min="1" max="30" value="2" id="step" aria-label="控制步"><button id="next">下一步</button><b id="clock"></b><select id="range" aria-label="时间范围"><option value="30">前 1 秒</option><option value="120">4 秒舞段</option><option value="180">含 2 秒保持</option></select></div>
+</div>
+<section class="grid" id="plots"></section>
+<footer class="muted">点击曲线或拖动滑块定位。实测结束后曲线截止。脚底力取每个控制步 4 个物理子步的均值。动态裕量按外推质心与承重脚投影边界估算，负值表示越界，悬空无读数。跳跃与快速换脚需结合参考判断。<br>额外修正按限位裁剪前的目标相对 U4.3 基础 PD 目标计算。点击<a href="../../../media/recordings/Anon_H1_U43_dance_fixed.html" id="movie">原始冻结对照录像</a>查看未施加诊断干预的动作。</footer>
+</main><script>
+const data=/*MEASURED*/
+const $=id=>document.getElementById(id)
+const opts=[
+ ['features/twist','屏蔽前臂扭转输入','只从腰腿网络中移除双侧前臂扭转角、角速度及其跟踪误差。实际颈臂目标保持原样。'],
+ ['isolate/twistRef','只屏蔽扭转参考','屏蔽双侧前臂扭转角和角速度参考，保留跟踪误差。'],
+ ['features/twistPos','只屏蔽扭转角','只移除双侧前臂扭转角参考。'],
+ ['isolate/twistRate','只屏蔽扭转角速度','只移除双侧前臂扭转角速度参考。'],
+ ['isolate/twistErr','只屏蔽扭转跟踪误差','保留全部参考，只屏蔽两侧前臂扭转的跟踪误差。'],
+ ['features/fullUpper','屏蔽颈臂关节输入','移除颈臂 16 轴的参考角、速度及跟踪误差，保留质心等几何信息，实际颈臂目标不变。'],
+ ['swap/U','U3 颈臂','腰腿沿用 U4.3，颈臂换成 U3 输出。'],
+ ['swap/WHA','U3 腰腿','颈臂沿用 U4.3，腰腿换成 U3 输出。'],
+ ['swap/holdArms','保持初始颈臂目标','颈臂目标固定在首帧，腰腿继续读原参考。'],
+ ['features/noLeftKnee','取消左膝额外修正','只取消左膝残差，保留基础 PD 目标。'],
+ ['swap/noPitch','取消双踝俯仰修正','只取消双踝俯仰残差，保留基础 PD 目标。'],
+ ['isolate/tilt','相对倾角输入','把绝对倾斜替换为相对于参考的姿态误差。']
+]
+const specs=[[0,'左脚竖向力','N'],[1,'右脚竖向力','N'],[3,'动态支撑裕量','cm'],[2,'骨盆水平偏差','cm'],[8,'左膝额外修正','°'],[11,'右踝俯仰额外修正','°'],[5,'双臂平均绝对角速度','°/s'],[6,'颈臂跟踪误差','°']]
+const ids=['swap/UWHA','features/native','features/twist'],colors=['#3560a6','#c14122','#00786c'],labels=['U3','U4.3','诊断对照']
+let key='D02'
+for(const [i,r] of opts.entries())$('choice').add(new Option(r[1],i))
+for(const k of Object.keys(data.names)){const b=document.createElement('button');b.textContent=k+'　'+data.names[k];b.onclick=()=>{key=k;draw()};$('songs').append(b)}
+for(const [i,title,unit] of specs){const a=document.createElement('article');a.innerHTML='<h3>'+title+' <small> / '+unit+'</small></h3><canvas id="c'+i+'"></canvas><div class="values" id="v'+i+'"></div>';$('plots').append(a)
+ $('c'+i).onclick=e=>{const n=+$('range').value;$('step').value=1+Math.round((n-1)*(e.offsetX-48)/(e.currentTarget.clientWidth-62));draw()}}
+function draw(){
+ const item=opts[+$('choice').value];ids[2]=item[0];$('step').max=$('range').value
+ const n=+$('range').value,t=+$('step').value,sets=ids.map(id=>data.trials[id][key])
+ for(const [i,b] of Array.from($('songs').children).entries())b.setAttribute('aria-pressed',key===Object.keys(data.names)[i])
+ $('clock').textContent='第 '+t+' 步　'+(t/30).toFixed(2)+' s'
+ $('movie').href='../../../media/recordings/Anon_H1_U43_dance_fixed.html#'+key
+ $('legend').innerHTML=sets.map((a,j)=>'<span style="color:'+colors[j]+'">● '+labels[j]+'　'+a.length+' 步 · '+(data.passes[ids[j]][key]?'通过':'未通过')+'</span>').join('')
+ $('info').textContent=item[2]
+ for(const [col] of specs){
+ const values=sets.map(s=>s.slice(0,n).map(r=>r[col])),all=values.flat().filter(v=>v!=null)
+ const c=$('c'+col),g=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1
+ c.width=w*d;c.height=h*d;g.scale(d,d)
+ const lo=Math.min(0,...all),hi=Math.max(.01,...all),x=i=>48+(w-62)*i/(n-1),y=v=>12+(h-40)*(hi-v)/(hi-lo)
+ g.font='12px Segoe UI';g.textAlign='right';g.fillStyle='#63778b'
+ for(let j=0;j<=4;j++){const v=lo+(hi-lo)*j/4;g.strokeStyle='#e5eaf0';g.beginPath();g.moveTo(48,y(v));g.lineTo(w-14,y(v));g.stroke();g.fillText(v.toFixed(hi-lo<10?2:1),42,y(v)+4)}
+ g.textAlign='center';for(const i of [1,n/3,2*n/3,n])g.fillText(i,x(i-1),h-7)
+ g.strokeStyle='#8296a8';g.setLineDash([3,4]);g.beginPath();g.moveTo(x(t-1),4);g.lineTo(x(t-1),h-22);g.moveTo(48,y(0));g.lineTo(w-14,y(0));g.stroke();g.setLineDash([])
+ for(const [j,line] of values.entries()){
+ g.lineWidth=2;g.strokeStyle=colors[j];g.beginPath();let pen=false
+ line.forEach((v,i)=>{if(v==null){pen=false;return}if(pen)g.lineTo(x(i),y(v));else g.moveTo(x(i),y(v));pen=true});g.stroke()
+ if(line[t-1]!=null){g.fillStyle=colors[j];g.beginPath();g.arc(x(t-1),y(line[t-1]),3.7,0,2*Math.PI);g.fill()}}
+ $('v'+col).innerHTML=values.map((a,j)=>'<b style="color:'+colors[j]+'">'+labels[j]+'　'+(t>a.length?'已结束':a[t-1]==null?'无支撑':a[t-1].toFixed(2))+'</b>').join('')
+ }}
+$('back').onclick=()=>{$('step').stepDown();draw()};$('next').onclick=()=>{$('step').stepUp();draw()}
+$('range').onchange=$('choice').onchange=$('step').oninput=draw
+addEventListener('resize',draw);draw()
+</script></html>

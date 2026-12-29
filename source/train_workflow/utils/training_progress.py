@@ -13,10 +13,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from source.train_workflow.utils.dance_curriculum import CLIP_GATES, STAGE_STARTS, curriculum_stage
-
-
-STAGES = {"short": (1, "短片段学习"), "long": (2, "长片段衔接"), "full": (3, "整段训练")}
+from source.train_workflow.utils.dance_curriculum import (
+    DANCE_WORKFLOW_VERSION, CLIP_GATES, CLIP_PATIENCE_BY_STAGE, STAGE_NAMES, STAGE_STARTS, adaptive_clip_gates, curriculum_stage,
+)
 
 
 def stage_plan(total, initial_progress=0.):
@@ -29,7 +28,7 @@ def stage_plan(total, initial_progress=0.):
         cuts.append(min(total,max(0,at)))
     cuts.append(total)
     return [{"stage": name, "begin": lo, "end": hi}
-            for name,lo,hi in zip(STAGES,cuts,cuts[1:]) if hi > lo]
+            for name,lo,hi in zip((*CLIP_GATES, "full"),cuts,cuts[1:]) if hi > lo]
 
 
 def duration_text(seconds):
@@ -42,18 +41,23 @@ def duration_text(seconds):
 class TrainingProgress:
     def __init__(self, logger, *, start, total, initial_progress, motion_seconds,
                  log_dir=None, reference_seconds=None, update_interval=200, probe_interval=400,
-                 emit=print, clock=time.monotonic):
+                 initial_stage=None, emit=print, clock=time.monotonic):
         self.logger,self.start,self.total=logger,int(start),None if total is None else int(total)
         self.initial_progress=float(initial_progress)
         self.plan=stage_plan(self.total,self.initial_progress) if self.total is not None else []
         self.motion_seconds=float(motion_seconds)
         self.reference_seconds=self.motion_seconds if reference_seconds is None else float(reference_seconds)
+        self.clip_gates = adaptive_clip_gates(self.reference_seconds) if self.total is None else CLIP_GATES
+        self.stages = {stage: (index, STAGE_NAMES[stage])
+                       for index, stage in enumerate((*self.clip_gates, "full"), 1)}
         self.path=Path(log_dir)/"training_status.json" if log_dir is not None else None
         self.emit,self.clock=emit,clock
         self.update_interval,self.probe_interval=update_interval,probe_interval
         self.original_log=logger.log
         self.started=clock();self.done=0;self.learning_seconds=0.
         self.phase="initializing";self.stage=self.plan[0]["stage"] if self.plan else curriculum_stage(initial_progress)
+        if self.total is None and initial_stage in self.stages:
+            self.stage = initial_stage
         self.stage_begin=0
         self.block_begin=self.block_end=0
         self.strength=self.learning_rate=None
@@ -74,12 +78,13 @@ class TrainingProgress:
         else:
             self.emit(f"[训练计划] 本次预算上限 {self.total} 次 | 累计预算上限 {self.start+self.total} 次 "
                       f"| 迭代编号 {self.start}–{self.start+self.total-1}")
-        self.emit(f"[训练计划] 每 {self.update_interval} 次更新采样 | "
-                  f"验收间隔 {self.probe_interval if self.probe_interval else '关闭'} | "
+        validation = ("按各阶段的间隔验收" if self.total is None else
+                      f"验收间隔 {self.probe_interval if self.probe_interval else '关闭'}")
+        self.emit(f"[训练计划] 每 {self.update_interval} 次更新采样 | {validation} | "
                   f"进度按单次PPO迭代更新，{self.update_interval}次只是内部更新段")
         for item in self.plan:
-            index,name=STAGES[item["stage"]]
-            self.emit(f"[课程计划] {index}/3 {name} | 迭代编号 "
+            index,name=self.stages[item["stage"]]
+            self.emit(f"[课程计划] {index}/{len(self.stages)} {name} | 迭代编号 "
                       f"{self.start+item['begin']}–{self.start+item['end']-1} | {self.episode_text(item['stage'])}")
         self._persist()
         return self
@@ -106,8 +111,8 @@ class TrainingProgress:
     def episode_text(self, stage=None):
         stage=stage or self.stage
         if stage=="full":
-            return f"75%从头整段({self.motion_seconds:.2f}s) + 25%局部({min(3.,self.reference_seconds):.2f}s，触及末帧时另加保持时间)"
-        return f"回合 {min(3. if stage=='short' else 12.,self.reference_seconds):.2f}s"
+            return f"整段回合 {self.motion_seconds:.2f}s"
+        return f"回合 {min(self.clip_gates[stage][0],self.reference_seconds):.2f}s"
 
     def snapshot(self):
         if self.total is None:
@@ -122,7 +127,7 @@ class TrainingProgress:
         next_eta=None
         if self.total is None and self.done and self.next_probe is not None:
             next_eta=self.learning_seconds/self.done*max(0,self.next_probe-self.done)
-        return dict(phase=self.phase,stage=self.stage,stage_name=STAGES[self.stage][1],
+        return dict(workflow_version=DANCE_WORKFLOW_VERSION,phase=self.phase,stage=self.stage,stage_name=self.stages[self.stage][1],
             iteration_index=self.start+self.done-1 if self.done else None,
              cumulative_completed=self.start+self.done,cumulative_target=None if self.total is None else self.start+self.total,
             invocation_completed=self.done,invocation_total=self.total,
@@ -162,8 +167,8 @@ class TrainingProgress:
         self.block_begin=done;self.block_end=done+count
         self.strength=float(strength);self.learning_rate=float(learning_rate);self.next_probe=next_probe
         self.lr_policy=dict(lr_policy) if lr_policy is not None else None
-        index,name=STAGES[stage]
-        self.emit(f"[开始学习] 阶段 {index}/3 {name} | 本段迭代编号 "
+        index,name=self.stages[stage]
+        self.emit(f"[开始学习] 阶段 {index}/{len(self.stages)} {name} | 本段迭代编号 "
                   f"{self.start+done}–{self.start+done+count-1} | {self.episode_text()}")
         if self.lr_policy:
             policy=self.lr_policy
@@ -181,7 +186,7 @@ class TrainingProgress:
         if self.total is not None:self.done=min(self.total,self.done)
         self.learning_seconds+=float(kwargs["collect_time"])+float(kwargs["learn_time"])
         self.learning_rate=float(kwargs["learning_rate"])
-        state=self.snapshot();index,name=STAGES[self.stage]
+        state=self.snapshot();index,name=self.stages[self.stage]
         if self.total is None:
             self.emit(f"[全局进度] 累计 {state['cumulative_completed']} 次 | 本次 {self.done} 次 | iter编号 {kwargs['it']}")
             stage_count=str(state['stage_completed'])
@@ -190,7 +195,7 @@ class TrainingProgress:
                       f"({100*state['cumulative_completed']/state['cumulative_target']:.1f}%) | "
                       f"本次 {self.done}/{self.total} ({state['invocation_percent']:.1f}%) | iter编号 {kwargs['it']}")
             stage_count=f"{state['stage_completed']}/{state['stage_total']}"
-        self.emit(f"[当前阶段] {index}/3 {name} | 本次阶段 {stage_count} "
+        self.emit(f"[当前阶段] {index}/{len(self.stages)} {name} | 本次阶段 {stage_count} "
                   f"| 内部更新段 {state['block_completed']}/{state['block_total']} | {self.episode_text()}")
         self.emit(f"[训练状态] 跳跃目标强度 {100*self.strength:.0f}% | LR={self.learning_rate:.2e} | "
                   f"下次验收：{'关闭/无剩余' if self.next_probe is None else f'累计完成{self.start+self.next_probe}次时'}")
@@ -277,7 +282,7 @@ class TrainingProgress:
         self.begin_overhead("full" if kind=="full" else "coverage")
         self.validation=dict(kind=kind,seed=seed,starts=starts,episode_seconds=seconds)
         label="整段" if kind=="full" else "中途重置诊断"
-        if kind!="full" and self.total is None and self.stage!="full":label=STAGES[self.stage][1]+"验收"
+        if kind!="full" and self.total is None and self.stage!="full":label=self.stages[self.stage][1]+"验收"
         self.emit(f"[验证开始] {label} | seed={seed} | 起点数={starts} | "
                   f"回合={seconds:.2f}s | 本次学习完成 {self.completed_text()} 次")
         self._persist()
@@ -304,14 +309,26 @@ class TrainingProgress:
         return state
 
     def emit_quality(self):
-        if self.total is None and self.stage in CLIP_GATES:
-            check=(self.curriculum or {}).get("latest")
+        if self.total is None and self.stage in self.clip_gates:
+            curriculum = self.curriculum or {}
+            check = curriculum.get("latest")
+            strict = curriculum.get("strict_clip_fractions", {}).get(self.stage)
             if check and check["stage"]==self.stage:
-                self.emit(f"[课程验收] 累计 {check['iteration']} 次时合格片段 {check['qualified']}/{check['tested']} | "
-                          f"门槛 {check['required_fraction']:.0%} | 连续达标 {check['streak']}/{check['required_streak']}")
+                fraction = check.get("required_fraction")
+                ordinary_gate = f" | 普通门槛 {fraction:.0%}" if fraction is not None else ""
+                strict_result = ""
+                if "strict_qualified" in check:
+                    strict_result = (f" | 严格 {check['strict_qualified']}/{check['tested']}"
+                                     f"（门槛 {100*check['strict_required_fraction']:g}%）")
+                self.emit(f"[课程验收] 累计 {check['iteration']} 次时合格片段 {check['qualified']}/{check['tested']}"
+                          f"{ordinary_gate}{strict_result} | "
+                          f"连续达标 {check['streak']}/{check['required_streak']}")
             else:
-                seconds,fraction,_=CLIP_GATES[self.stage]
-                self.emit(f"[课程验收] 等待本阶段首次片段验收 | 片段 {min(seconds,self.reference_seconds):g}s | 门槛 {fraction:.0%}")
+                seconds,fraction,_=self.clip_gates[self.stage]
+                ordinary_gate = f" | 普通门槛 {fraction:.0%}" if fraction is not None else ""
+                strict_gate = f" | 严格门槛 {100*strict:g}%" if strict is not None else ""
+                self.emit(f"[课程验收] 等待本阶段首次片段验收 | 片段 {min(seconds,self.reference_seconds):g}s"
+                          f"{ordinary_gate}{strict_gate} | 连续达标 0/{CLIP_PATIENCE_BY_STAGE[self.stage]}")
             return
         state=self.quality_snapshot()
         if state is None:return

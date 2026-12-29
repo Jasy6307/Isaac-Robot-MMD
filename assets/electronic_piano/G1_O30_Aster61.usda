@@ -1,0 +1,20 @@
+#usda 1.0
+(
+    customLayerData = {
+        double o30HandMassKg = 0.73
+        string o30VendorCommit = "49f26021b0a91ff5c33150df22970c07bb548672"
+    }
+    defaultPrim = "World"
+    endTimeCode = 216000
+    framesPerSecond = 60
+    metersPerUnit = 1
+    startTimeCode = 0
+    subLayers = [
+        @G1_O30_Aster61_pad_contact.usda@,
+        @G1_O30_Aster61_hands.usdc@,
+        @G1_Aster61.usda@
+    ]
+    timeCodesPerSecond = 60
+    upAxis = "Z"
+)
+

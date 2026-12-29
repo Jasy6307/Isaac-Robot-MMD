@@ -34,7 +34,25 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 from source.train_workflow.task_ids import G1_TRAIN_TASK_ID  # noqa: E402
-from source.pmx_prototype.training.ppo_defaults import DEFAULT_ACCEPTANCE_INTERVAL, DEFAULT_TRAIN_ENVS, DEFAULT_ROLLOUT_STEPS
+from source.pmx_prototype.training.ppo_defaults import (
+    G1_DANCE_MINI_BATCHES,
+    G1_DANCE_ROLLOUT_STEPS,
+    G1_DANCE_TRAIN_ENVS,
+)
+from source.train_workflow.utils.dance_curriculum import (
+    CLIP_PATIENCE_BY_STAGE,
+    DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL,
+    DEFAULT_DANCE_SAMPLING_INTERVAL,
+    DEFAULT_FIXED_ACCEPTANCE_INTERVAL,
+    DEFAULT_ADAPTIVE_EXTENDED_ACCEPTANCE_INTERVAL,
+    DEFAULT_ADAPTIVE_FULL_ACCEPTANCE_INTERVAL,
+    DEFAULT_ADAPTIVE_FULL_PATIENCE,
+    DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL,
+    DEFAULT_FIXED_FULL_PATIENCE,
+    DEFAULT_STRICT_CLIP_FRACTIONS,
+    STAGE_NAMES,
+    adaptive_clip_gates,
+)
 from source.train_workflow.utils.g1_training_scene import g1_mini_batches, make_g1_training_env
 from source.train_workflow.utils.motion.resolve import (  # noqa: E402
     resolve_training_log_root,
@@ -57,15 +75,16 @@ parser.add_argument(
     default=G1_TRAIN_TASK_ID,
     help="G1 dance tracking task (default).",
 )
-parser.add_argument("--num_envs", type=int, default=DEFAULT_TRAIN_ENVS,
-                    help=f"Number of parallel training environments (default: {DEFAULT_TRAIN_ENVS}).")
+parser.add_argument("--num_envs", type=int, default=G1_DANCE_TRAIN_ENVS,
+                    help=f"Number of parallel training environments (default: {G1_DANCE_TRAIN_ENVS}).")
 parser.add_argument(
     "--max_iterations", type=int, default=None,
     help="Use the fixed-budget curriculum for this many additional PPO iterations. Default: train until acceptance.",
 )
-parser.add_argument("--num_steps_per_env", type=int, default=DEFAULT_ROLLOUT_STEPS,
-                    help=f"Control steps collected per environment per PPO iteration (default: {DEFAULT_ROLLOUT_STEPS}).")
-parser.add_argument("--ppo_mini_batches", type=int, help="Override PPO mini-batches per epoch.")
+parser.add_argument("--num_steps_per_env", type=int, default=G1_DANCE_ROLLOUT_STEPS,
+                    help=f"Control steps collected per environment per PPO iteration (default: {G1_DANCE_ROLLOUT_STEPS}).")
+parser.add_argument("--ppo_mini_batches", type=int,
+                    help=f"Override PPO mini-batches per epoch (default rollout uses {G1_DANCE_MINI_BATCHES}).")
 parser.add_argument("--seed", type=int, default=42, help="RNG seed.")
 parser.add_argument(
     "--physics_hz",
@@ -105,6 +124,10 @@ parser.add_argument(
     default=None,
     help="Seconds to hold the last reference frame after the full motion (default: 2.0).",
 )
+parser.add_argument("--focus_window", type=float, nargs=2, metavar=("START_S", "END_S"),
+                    help="Train and validate only this interval on the original reference time axis.")
+parser.add_argument("--full_neck_reference", action="store_true",
+                    help="Opt into the verified full-song Deep Blue Town neck reference for G1+.")
 parser.add_argument(
     "--residual_alpha",
     type=float,
@@ -159,15 +182,41 @@ parser.add_argument(
     action="store_false",
     help="Disable robot self-collisions during training.",
 )
-parser.add_argument(
+checkpoint_mode = parser.add_mutually_exclusive_group()
+checkpoint_mode.add_argument(
     "--resume", action="store_true", default=False, help="Resume from a checkpoint."
 )
+checkpoint_mode.add_argument(
+    "--init_checkpoint", type=str,
+    help="Initialize the actor and critic from a checkpoint with a fresh optimizer and curriculum.",
+)
 parser.add_argument("--load_run", type=str, default=None, help="Run folder to resume from.")
+parser.add_argument("--init_long_course", action="store_true",
+                    help="With --init_checkpoint, measure a long-clip baseline and start a fresh long course.")
+parser.add_argument("--init_full_course", action="store_true",
+                    help="With --init_checkpoint, retain the iteration and start full motion with fresh optimizer and gates.")
+parser.add_argument("--resume_long_course", action="store_true",
+                    help="Resume a short-stage checkpoint directly in the long course with its optimizer.")
+parser.add_argument("--resume_full_course", action="store_true",
+                    help="Resume the checkpoint directly in the adaptive full-motion course.")
+parser.add_argument("--long_course_trial", action="store_true",
+                    help="Resume at a long-course validation boundary and stop after the next scheduled check.")
+parser.add_argument("--long_practice_guide", type=str,
+                    help="Reference-bound pose guide for a local practice group in a long-course trial.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file.")
 parser.add_argument("--checkpoint_dir", type=str, default=None,
                     help="Source run directory; omitted --checkpoint selects its latest .pt (requires --resume).")
 parser.add_argument("--auto_jump_interval", type=int,
-                    help=f"Override both intervals (default: sampler 250, acceptance {DEFAULT_ACCEPTANCE_INTERVAL} cumulative PPO iterations).")
+                    help=f"Override sampler and acceptance intervals. The sampler defaults to {DEFAULT_DANCE_SAMPLING_INTERVAL} PPO iterations. "
+                         f"Adaptive acceptance defaults to every {DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL} iterations for short clips, "
+                         f"{DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL} for long clips, "
+                         f"{DEFAULT_ADAPTIVE_EXTENDED_ACCEPTANCE_INTERVAL} for extended clips, "
+                         f"and {DEFAULT_ADAPTIVE_FULL_ACCEPTANCE_INTERVAL} for full motion. "
+                         f"Fixed-budget acceptance defaults to every {DEFAULT_FIXED_ACCEPTANCE_INTERVAL} iterations.")
+parser.add_argument("--auto_short_validation_interval", type=int,
+                    help="Override only the short-clip adaptive validation interval.")
+parser.add_argument("--auto_full_validation_interval", type=int,
+                    help="Override only the full-motion adaptive validation interval.")
 parser.add_argument("--auto_jump_probe_start_fraction", type=float, default=0.,
                     help="In fixed-budget mode, start validation at this fraction of the cumulative budget (default: 0).")
 parser.add_argument("--auto_jump_review", type=str, default=None, help="Reference-hash-bound support review JSON.")
@@ -182,8 +231,15 @@ parser.add_argument("--auto_jump_check_starts", type=float, nargs="+", default=N
                     help="Optional independent regression clip starts before/after repair.")
 parser.add_argument("--auto_quality_profile", type=str, default=None,
                     help="Frozen reference-bound quality JSON; default uses a matching accepted profile or generic limits.")
-parser.add_argument("--auto_quality_patience", type=int, default=3,
-                    help="Consecutive full-motion confirmations to finish adaptive training (default: 3).")
+parser.add_argument("--auto_short_strict_pass_fraction", type=float,
+                    help=f"Strict quality fraction for the short adaptive course (default: {DEFAULT_STRICT_CLIP_FRACTIONS['short']:g}).")
+parser.add_argument("--recheck_short_history", action="store_true",
+                    help="Resume into the long course after verifying two consecutive saved short checks against both active gates.")
+parser.add_argument("--auto_long_strict_pass_fraction", type=float,
+                    help=f"Strict quality fraction for the long adaptive course (default: {DEFAULT_STRICT_CLIP_FRACTIONS['long']:g}).")
+parser.add_argument("--auto_quality_patience", type=int,
+                    help=f"Consecutive full-motion confirmations (default: {DEFAULT_ADAPTIVE_FULL_PATIENCE} "
+                         f"for adaptive training, {DEFAULT_FIXED_FULL_PATIENCE} for fixed-budget review).")
 parser.add_argument("--no_auto_validation_record",dest="auto_validation_record",action="store_false",default=True,
                     help="Disable saving actual full-validation poses for later video rendering (enabled by default, headless-compatible).")
 parser.add_argument("--no_auto_validation_video",dest="auto_validation_video",action="store_false",default=True,
@@ -217,10 +273,62 @@ parser.add_argument(
 )
 AppLauncher.add_app_launcher_args(parser)
 sim_compat.add_legacy_headless_arg(parser)
+parser.add_argument("--full_confirmation_interval", type=int, default=250,
+                    help="Maximum updates until recheck after a strict full pass.")
+parser.add_argument("--no_full_mixed_sampling", dest="full_mixed_sampling", action="store_false")
+parser.add_argument("--full_validation_backend", choices=("auto", "inline", "compare"), default="auto",
+                    help="Adaptive full song: compare independent rollouts before switching; inline keeps the training scene.")
+parser.add_argument("--full_validation_envs", type=int, choices=(256, 512), default=256)
+parser.add_argument("--validation_only_dir", help=argparse.SUPPRESS)
 args_cli = parser.parse_args()
+if args_cli.full_confirmation_interval < 1:
+    parser.error("--full_confirmation_interval must be positive")
+if args_cli.validation_only_dir and not (args_cli.resume and args_cli.checkpoint and args_cli.auto_quality_profile):
+    parser.error("Independent validation requires a checkpoint and a frozen profile")
+if args_cli.validation_only_dir and os.path.isdir(args_cli.validation_only_dir):
+    if set(os.listdir(args_cli.validation_only_dir)) - {"worker.log", "out.log", "err.log"}:
+        parser.error("Independent validation requires a fresh output directory")
+if args_cli.full_neck_reference and args_cli.robot == "g1":
+    parser.error("--full_neck_reference requires --robot g1plus")
 args_cli.adaptive_curriculum = args_cli.max_iterations is None and not (
     args_cli.fixed_budget or args_cli.auto_jump_repair or args_cli.auto_jump_tail_only
 )
+if args_cli.recheck_short_history and not (args_cli.resume and args_cli.adaptive_curriculum):
+    parser.error("--recheck_short_history requires adaptive --resume")
+if args_cli.resume_long_course and (
+    not args_cli.resume or not args_cli.adaptive_curriculum or args_cli.focus_window is not None
+    or args_cli.auto_jump_tail_only or args_cli.auto_jump_repair or args_cli.resume_full_course
+    or args_cli.recheck_short_history or args_cli.long_course_trial
+):
+    parser.error("--resume_long_course requires an adaptive whole-motion --resume from short clips")
+if args_cli.resume_full_course and (
+    not args_cli.resume or not args_cli.adaptive_curriculum or args_cli.focus_window is not None
+    or args_cli.auto_jump_tail_only or args_cli.auto_jump_repair
+    or args_cli.recheck_short_history or args_cli.long_course_trial
+):
+    parser.error("--resume_full_course requires an adaptive whole-motion --resume")
+if args_cli.long_course_trial and (
+    not args_cli.resume or not args_cli.adaptive_curriculum or args_cli.focus_window is not None
+    or args_cli.auto_jump_tail_only or args_cli.auto_jump_repair or args_cli.recheck_short_history
+):
+    parser.error("--long_course_trial requires an adaptive long-course --resume")
+if args_cli.long_practice_guide and not args_cli.long_course_trial:
+    parser.error("--long_practice_guide requires --long_course_trial")
+if args_cli.init_full_course and (
+    args_cli.init_checkpoint is None or not args_cli.adaptive_curriculum or args_cli.init_long_course
+    or args_cli.focus_window is not None or args_cli.auto_jump_tail_only or args_cli.auto_jump_repair
+):
+    parser.error("--init_full_course requires --init_checkpoint and the adaptive whole-motion reference")
+if args_cli.init_long_course and (
+    args_cli.init_checkpoint is None or not args_cli.adaptive_curriculum
+    or args_cli.focus_window is not None or args_cli.auto_jump_tail_only
+):
+    parser.error("--init_long_course requires --init_checkpoint and the adaptive whole-motion reference")
+if args_cli.focus_window is not None and (
+    args_cli.auto_jump_tail_only or args_cli.auto_jump_repair
+    or args_cli.recheck_short_history or args_cli.auto_jump_check_starts
+):
+    parser.error("--focus_window requires its own focused training and validation")
 if args_cli.max_iterations is not None and args_cli.max_iterations < 1:
     parser.error("--max_iterations must be positive")
 if args_cli.num_envs < 3:
@@ -231,18 +339,46 @@ if args_cli.ppo_mini_batches is not None and (
     args_cli.ppo_mini_batches < 1 or args_cli.num_envs * args_cli.num_steps_per_env % args_cli.ppo_mini_batches
 ):
     parser.error("--ppo_mini_batches must be positive and divide the rollout size")
+if args_cli.init_checkpoint is not None:
+    if any(path is not None for path in (args_cli.load_run, args_cli.checkpoint, args_cli.checkpoint_dir)):
+        parser.error("--init_checkpoint cannot be combined with --load_run, --checkpoint, or --checkpoint_dir")
+    args_cli.init_checkpoint = os.path.abspath(os.path.expanduser(args_cli.init_checkpoint))
+    if not os.path.isfile(args_cli.init_checkpoint):
+        parser.error(f"--init_checkpoint must be a checkpoint file: {args_cli.init_checkpoint}")
 if args_cli.checkpoint_dir and not args_cli.resume:
     parser.error("--checkpoint_dir requires --resume")
 if args_cli.auto_jump_interval is not None and args_cli.auto_jump_interval < 1:
     parser.error("--auto_jump_interval must be positive")
-args_cli.auto_jump_sampling_interval = args_cli.auto_jump_interval or 250
-args_cli.auto_jump_interval = args_cli.auto_jump_interval or DEFAULT_ACCEPTANCE_INTERVAL
+if args_cli.auto_short_validation_interval is not None and args_cli.auto_short_validation_interval < 1:
+    parser.error("--auto_short_validation_interval must be positive")
+if args_cli.auto_full_validation_interval is not None and args_cli.auto_full_validation_interval < 1:
+    parser.error("--auto_full_validation_interval must be positive")
+args_cli.auto_jump_sampling_interval = args_cli.auto_jump_interval or DEFAULT_DANCE_SAMPLING_INTERVAL
+args_cli.auto_long_validation_interval = args_cli.auto_jump_interval or DEFAULT_ADAPTIVE_LONG_ACCEPTANCE_INTERVAL
+args_cli.auto_extended_validation_interval = args_cli.auto_jump_interval or DEFAULT_ADAPTIVE_EXTENDED_ACCEPTANCE_INTERVAL
+args_cli.auto_full_validation_interval = (args_cli.auto_full_validation_interval or
+                                          args_cli.auto_jump_interval or DEFAULT_ADAPTIVE_FULL_ACCEPTANCE_INTERVAL)
+args_cli.auto_jump_interval = args_cli.auto_jump_interval or (
+    DEFAULT_ADAPTIVE_ACCEPTANCE_INTERVAL if args_cli.adaptive_curriculum else DEFAULT_FIXED_ACCEPTANCE_INTERVAL
+)
+if args_cli.auto_short_validation_interval is not None:
+    if not args_cli.adaptive_curriculum:
+        parser.error("--auto_short_validation_interval requires adaptive curriculum")
+    args_cli.auto_jump_interval = args_cli.auto_short_validation_interval
 if not 0 <= args_cli.auto_jump_probe_start_fraction <= 1:
     parser.error("--auto_jump_probe_start_fraction must be between 0 and 1")
 if args_cli.adaptive_curriculum and args_cli.auto_jump_probe_start_fraction:
     parser.error("--auto_jump_probe_start_fraction requires the fixed-budget curriculum; use --max_iterations")
+if args_cli.auto_quality_patience is None:
+    args_cli.auto_quality_patience = (
+        DEFAULT_ADAPTIVE_FULL_PATIENCE if args_cli.adaptive_curriculum else DEFAULT_FIXED_FULL_PATIENCE
+    )
 if args_cli.auto_quality_patience < 1:
     parser.error("--auto_quality_patience must be positive")
+for name in ("auto_short_strict_pass_fraction", "auto_long_strict_pass_fraction"):
+    fraction = getattr(args_cli, name)
+    if fraction is not None and not 0.0 <= fraction <= 1.0:
+        parser.error(f"--{name} must be between 0 and 1")
 if args_cli.physics_hz is not None and (
     not math.isfinite(args_cli.physics_hz) or args_cli.physics_hz <= 0.0
 ):
@@ -380,6 +516,7 @@ def main() -> None:
         env_cfg.scene.robot, args_cli.pd_profile, o6_hands=True
     )
     configure_dance_body(env_cfg, args_cli.robot)
+    env_cfg.full_neck_reference = args_cli.full_neck_reference
     _apply_self_collision_override(env_cfg)
     log_pd_profile_summary(args_cli.pd_profile, o6_hands=True)
 
@@ -404,12 +541,24 @@ def main() -> None:
         hold_seconds=hold_seconds,
         tail_only=args_cli.auto_jump_tail_only,
         tail_start_seconds=args_cli.auto_jump_tail_start_seconds,
+        focus_window=args_cli.focus_window,
     )
     auto_report["robot_variant"] = args_cli.robot
-    print(
-        f"[AUTO HOLD] Motion {auto_report['duration_s']:.2f}s + last-frame hold "
-        f"{auto_report['end_hold_seconds']:.2f}s = full episode {auto_report['episode_duration_s']:.2f}s"
-    )
+    if args_cli.long_practice_guide:
+        from isaaclab.managers import RewardTermCfg
+        from source.my_task.mdp.auto_jump import high_lift_imitation
+        from source.train_workflow.utils.long_practice import load_guide
+
+        guide = load_guide(args_cli.long_practice_guide, auto_report)
+        auto_report["long_practice"] = guide
+        env_cfg.rewards.high_lift_imitation = RewardTermCfg(func=high_lift_imitation, weight=4.0)
+    if args_cli.init_checkpoint is not None:
+        auto_report["weight_initialization_checkpoint"] = args_cli.init_checkpoint
+    if args_cli.focus_window is None:
+        print(
+            f"[AUTO HOLD] Motion {auto_report['duration_s']:.2f}s + last-frame hold "
+            f"{auto_report['end_hold_seconds']:.2f}s = full episode {auto_report['episode_duration_s']:.2f}s"
+        )
     if args_cli.auto_jump_repair:
         if not args_cli.resume or not auto_report["support_windows"]:
             raise ValueError("Repair requires --resume and --auto_jump_review with support windows")
@@ -435,14 +584,28 @@ def main() -> None:
           f"({agent_cfg.num_steps_per_env/control_hz_from_env_cfg(env_cfg):.2f}s) | "
           f"{env_cfg.scene.num_envs}环境 | 每iter {batch_steps:,}条样本 | "
           f"{agent_cfg.algorithm.num_learning_epochs}轮学习 / {agent_cfg.algorithm.num_mini_batches}个小批次")
-    if agent_cfg.max_iterations is None:
-        print("[PPO课程] 分段达标后切换阶段，整段连续验收通过后自动结束")
+    if args_cli.focus_window is not None:
+        print(f"[专项验收] 每 {args_cli.auto_jump_interval} 轮验收三个种子，"
+              f"连续通过 {args_cli.auto_quality_patience} 次后结束")
+    elif agent_cfg.max_iterations is None:
+        clip_gates = adaptive_clip_gates(auto_report["duration_s"])
+        clip_intervals = {"short": args_cli.auto_jump_interval, "long": args_cli.auto_long_validation_interval,
+                          "extended": args_cli.auto_extended_validation_interval}
+        clip_stages = " | ".join(
+            f"{STAGE_NAMES[stage]} {seconds:g}s，每 {clip_intervals[stage]} 轮验收，"
+            f"连续通过 {CLIP_PATIENCE_BY_STAGE[stage]} 次切课"
+            for stage, (seconds, _, _) in clip_gates.items()
+        )
+        print(f"[PPO课程] {clip_stages} | "
+              f"整段混合采样={args_cli.full_mixed_sampling}，每 {args_cli.auto_full_validation_interval} 轮验收 | "
+              f"达标后最多 {args_cli.full_confirmation_interval} 轮复验 | 验收后端={args_cli.full_validation_backend} | "
+              f"整段连续通过 {args_cli.auto_quality_patience} 次自动结束")
     else:
         print(f"[PPO预算] 本次 {agent_cfg.max_iterations} iter，共 "
               f"{batch_steps * agent_cfg.max_iterations:,} 条训练样本（不含验收）")
     agent_cfg.seed = int(args_cli.seed)
-    if args_cli.resume:
-        agent_cfg.resume = True
+    if args_cli.resume or args_cli.init_checkpoint is not None:
+        agent_cfg.resume = args_cli.resume
     if args_cli.load_run is not None:
         agent_cfg.load_run = args_cli.load_run
     if args_cli.checkpoint is not None:
@@ -468,7 +631,7 @@ def main() -> None:
     run_stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     if agent_cfg.run_name:
         run_stamp += f"_{agent_cfg.run_name}"
-    log_dir = os.path.join(log_root_path, run_stamp)
+    log_dir = args_cli.validation_only_dir or os.path.join(log_root_path, run_stamp)
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
     if DANCE_NAME:
         print(f"[INFO] Dance: {DANCE_NAME}")
@@ -506,7 +669,19 @@ def main() -> None:
     )
     runner.add_git_repo_to_log(__file__)
     resume_infos = None
-    if resume_path is not None:
+    if args_cli.init_checkpoint is not None:
+        runner.load(
+            args_cli.init_checkpoint,
+            load_cfg={"actor": True, "critic": True, "optimizer": False, "iteration": args_cli.init_full_course},
+            map_location="cpu",
+        )
+        if args_cli.init_full_course:
+            # Checkpoints store the zero-based index of the last completed update.
+            runner.current_learning_iteration += 1
+            print(f"[权重初始化] 已完成 {runner.current_learning_iteration} 轮，整曲使用新优化器和独立验收 | {args_cli.init_checkpoint}", flush=True)
+        else:
+            print(f"[权重初始化] 已载入策略和价值网络，新优化器、迭代及课程从零开始 | {args_cli.init_checkpoint}", flush=True)
+    elif resume_path is not None:
         print(f"[INFO] Loading checkpoint: {resume_path}")
         if args_cli.auto_jump_repair:
             resume_infos = runner.load(
@@ -519,7 +694,11 @@ def main() -> None:
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
     dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
 
-    train_auto(runner, env, env_cfg, agent_cfg, auto_report, log_dir, args_cli, resume_infos)
+    if args_cli.validation_only_dir:
+        from source.train_workflow.utils.independent_validation import run_worker
+        run_worker(runner, env, env_cfg, auto_report, log_dir, args_cli, resume_infos)
+    else:
+        train_auto(runner, env, env_cfg, agent_cfg, auto_report, log_dir, args_cli, resume_infos)
     env.close()
 
 

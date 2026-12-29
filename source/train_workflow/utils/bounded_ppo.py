@@ -17,6 +17,7 @@ STAGE_LR_BOUNDS = {
     "long": (3.e-5, 2.e-4),
     "full": (1.e-5, 5.e-5),
 }
+STAGE_LR_BOUNDS["extended"] = STAGE_LR_BOUNDS["long"]
 
 
 class BoundedAdaptivePPO(PPO):
@@ -39,13 +40,17 @@ class BoundedAdaptivePPO(PPO):
             for group in self.optimizer.param_groups:
                 group["lr"] = self._bounded_learning_rate
 
-    def configure_learning_rate(self, stage, *, repair=False):
+    def configure_learning_rate(self, stage, *, repair=False, consolidating=False):
         if stage not in STAGE_LR_BOUNDS:
             raise ValueError(f"Unknown learning-rate stage: {stage}")
         if self.desired_kl is None or not math.isfinite(self.desired_kl) or self.desired_kl <= 0:
             raise ValueError("Bounded KL adaptation requires a positive desired_kl")
         self.lr_stage = stage
         self.lr_min, self.lr_max = (1.e-5, 1.e-5) if repair else STAGE_LR_BOUNDS[stage]
+        if consolidating and not repair:
+            if stage != "full":
+                raise ValueError("Consolidation requires the full stage")
+            self.lr_max = 2.e-5
         self.schedule = "fixed" if repair else "adaptive"
         # Carry the learned rate across chunks/stages; only project to new bounds.
         rate = self.learning_rate
@@ -70,7 +75,8 @@ class BoundedAdaptivePPO(PPO):
         if load_cfg is None or load_cfg.get("optimizer", False):
             policy = loaded_dict.get("bounded_learning_rate")
             if policy:
-                self.configure_learning_rate(policy["stage"], repair=policy["schedule"] == "fixed")
+                self.configure_learning_rate(policy["stage"], repair=policy["schedule"] == "fixed",
+                                             consolidating=policy.get("upper") == 2.e-5 and policy["stage"] == "full")
                 self.learning_rate = policy["value"]
             else:
                 # Older PPO checkpoints only store the optimizer's current LR.
