@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 · 训练动作库</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#5a53d5"/><path d="M6 22h5l4-12 6 21 4-15 3 6h6" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+ <div><h1>爱音 <span>/</span> 训练动作库</h1><small>MimicNow H1　·　Anon V4</small></div>
+ <div class="spacer"></div><div class="badge">仅参考动作　·　无策略</div><button id="keys" title="快捷键和数据说明">使用说明</button>
+</header>
+<main>
+ <aside class="panel library">
+  <div class="inset">
+   <div class="row"><h2>训练清单</h2><b class="counter" id="count"></b></div>
+   <input id="query" type="search" placeholder="搜索动作、编号或源文件" aria-label="搜索动作">
+   <select id="category" aria-label="动作类别"><option value="">全部类别</option></select>
+   <div class="line"><select id="origin" aria-label="动作来源"><option value="">全部来源</option><option>CMU</option><option>100STYLE</option></select>
+    <select id="batch" aria-label="训练批次"><option value="">全部批次</option><option value="old">既有 87</option><option value="new">新增 240</option></select></div>
+  </div>
+  <nav id="list" aria-label="选择动作"></nav>
+ </aside>
+ <section id="player" class="panel">
+  <div id="heading" class="row">
+   <div><h2><span id="identity"></span><span id="title">正在准备模型…</span></h2><div id="source"></div></div>
+   <button id="wide" title="切换宽屏 (F)">宽屏</button>
+  </div>
+  <div id="stage">
+   <canvas id="view" aria-label="爱音全身动作，拖动可旋转视角"></canvas>
+   <div id="tools"><button id="front">正面</button><button id="side">侧面</button><button id="reset">复位</button></div>
+   <span id="phase"></span>
+   <div id="zoom"><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">−</button></div>
+   <span id="guide">拖动旋转　滚轮缩放　右键上下平移</span>
+   <div id="notice" role="status">正在加载爱音模型…</div>
+  </div>
+  <div class="transport">
+   <div class="row timer">
+    <strong id="clock"></strong><span id="frame"></span>
+    <label><input id="skip" type="checkbox">跳过末帧保持</label>
+   </div>
+   <input id="seek" type="range" min="0" max="1" value="0" aria-label="逐帧定位">
+   <div class="lanes">
+    <div class="labels"><span class="left">左脚</span><span class="right">右脚</span><span>动力学</span></div>
+    <div class="track"><canvas id="bars" title="点击跳转。彩色条表示接触，琥珀色表示逆动力学未通过。"></canvas><i id="cursor"></i></div>
+   </div>
+   <div class="row buttons">
+    <div class="line">
+     <button id="prev" title="上一条（[）" aria-label="上一条">❮</button>
+     <button id="back" title="上一帧（←）" aria-label="上一帧">−1</button>
+     <button id="play">播放</button>
+     <button id="forward" title="下一帧（→）" aria-label="下一帧">+1</button>
+     <button id="next" title="下一条（]）" aria-label="下一条">❯</button>
+    </div>
+    <div class="line">
+     <select id="speed" aria-label="播放速度"><option value=".1">0.1×</option><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+     <select id="mode" aria-label="播放方式"><option value="repeat">单条循环</option><option value="once">播完暂停</option><option value="next">顺序播放</option><option value="all">列表循环</option></select>
+    </div>
+   </div>
+  </div>
+ </section>
+ <aside class="panel info">
+  <div class="inset">
+   <div class="row"><h2>足底接触</h2><label><input id="rings" type="checkbox" checked>地面标记</label></div>
+   <div id="footcards"><div class="left">左脚<b id="lf"></b><strong id="lh"></strong></div><div class="right">右脚<b id="rf"></b><strong id="rh"></strong></div></div>
+   <small>鞋底四角最低点 ≤ 2 mm 计为接触。<br>显示参考几何高度，不含实测受力。</small>
+   <div class="row now">当前帧逆动力学 <b id="idok"></b></div>
+   <div class="row now">当前帧自碰深度 <b id="penetration"></b></div>
+  </div>
+  <div class="inset">
+   <div class="row"><h2>物理质检</h2><b id="verdict">参考通过</b></div>
+   <small>动作及制动段 · 不计静止保持</small>
+   <div id="metrics"></div>
+   <small>琥珀色标记个别未满足的动力学帧。整段按可行帧占比评定。</small>
+  </div>
+  <div class="inset">
+   <h2>片段信息</h2><dl id="meta"></dl>
+   <p id="desc"></p>
+   <small>U4.4.3 封存参考　·　30 Hz</small>
+  </div>
+ </aside>
+</main>
+<dialog id="help">
+ <div class="row"><h2>浏览训练参考</h2><button id="dismiss">关闭</button></div>
+ <p>327 条动作来自训练白名单。画面直接读取重定向后的 35 个刚体位姿，在浏览器中驱动爱音模型。没有策略控制、真实受力或布料物理。颜色和阴影为 WebGL 预览效果。</p>
+ <p>拖动旋转，滚轮或双指缩放。按住 Shift 或鼠标右键上下拖动可调整高度。正面与侧面按当前骨盆方向对齐。点击时间条逐帧查看接触状态。</p>
+ <p>空格播放或暂停，← / → 单步， [ / ] 切换动作，F 切换宽屏。顺序播放和列表循环只使用筛选结果。</p>
+ <p>青、粉两行分别代表左、右脚的参考接触。底行绿色为逆动力学可行帧，琥珀色为未满足帧，灰色为未评估。制动段是合成的，末尾保持 2 秒。质检根据离线模型计算，不能保证策略能完成动作。</p>
+ <p>87 条既有动作按动作名称补充分组，240 条沿用库中主类。动作名称源于拍摄标签，未模拟道具和交互对象。画面跟随骨盆水平位移。</p>
+ <small>数据来自 CMU Graphics Lab（NSF EIA-0196217）及 Ian Mason 等的 100STYLE（CC BY 4.0）。本地选段、重采样、重定向与接地修正。</small>
+</dialog>
+<script src="catalog.js"></script><script src="avatar.js"></script><script src="scene.js"></script><script src="player.js"></script>
+</body></html>

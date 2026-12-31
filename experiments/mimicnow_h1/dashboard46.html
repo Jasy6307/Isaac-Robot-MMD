@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>爱音 · 运动能力与质检</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192642;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif}header{background:#162540;color:white}main,header>div{max-width:1350px;margin:auto;padding:24px}header a{color:#9be5dd}nav{display:flex;gap:22px;flex-wrap:wrap;align-items:center}b{font-size:15px}h1{font-size:27px;margin:12px 0 2px}header p{color:#bfcee3;margin:0}h2{font-size:17px}a{color:#395abc;text-decoration:none}a:hover{text-decoration:underline}
+#tiles,#bars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}#bars{grid-template-columns:1fr 1fr;gap:10px 30px}
+section,button{background:white;border:1px solid #dce3ee;padding:16px;border-radius:12px;margin-bottom:14px}button{text-align:left;color:inherit;font:inherit;cursor:pointer}button:hover,button.on{border-color:#3d63ce;background:#eef3ff}strong{font-size:27px}small,p{color:#596984}i{display:block;height:7px;background:#e6edf5;border-radius:8px;overflow:hidden}i em{display:block;background:#168985;height:7px;border-radius:8px}.line{display:grid;grid-template-columns:125px 1fr 93px;gap:10px;align-items:center}.line span{text-align:right}section h2{margin-top:0}
+select,input{padding:8px;border:1px solid #d2d9e6;border-radius:7px;color:inherit;max-width:100%}.table{overflow:auto;max-height:600px}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #e3ebf1;padding:8px}td:nth-child(-n+4),th:nth-child(-n+4){text-align:left}th{position:sticky;top:0;background:#f1f5fc;cursor:pointer}tr:hover{background:#f7f9ff}.fail{color:#b74523}.ok{color:#0a736d}
+@media(max-width:750px){main,header>div{padding:12px}#tiles{grid-template-columns:1fr 1fr}#bars{grid-template-columns:1fr}.line{grid-template-columns:110px 1fr 80px}button{padding:10px;margin:0}section{margin-top:15px}}
+</style>
+<header><div><nav><b>MimicNow H1　/　U4.6</b><a href="index.html">打开动作库 ↗</a><a href="../../../output/mimicnow_h1/U46/results.csv">逐项数据 ↗</a><a href="blind.mp4">盲测视频 ↗</a><a href="validation.mp4">验证视频 ↗</a><a href="train.mp4">新增训练视频 ↗</a></nav>
+<h1>爱音 · C1 零样本测试</h1><p>冻结权重 450 / 1920　·　新增 873 条首次实测　·　C1 原训练 327 条沿用 U4.5.3 回归结果</p></div></header>
+<main><div id="tiles"></div>
+<section><h2>按运动类型查看通过率</h2><nav><select id="split"><option value="">全部 1,200 条</option><option value="new">新增 873 条</option><option value="tests">新增测试 200 条</option></select><select id="tag"><option value="">全部类别</option></select><select id="ds"><option value="">全部来源</option><option>CMU</option><option>100STYLE</option></select><select id="status"><option>全部结果</option><option>未通过</option><option>通过</option><option>位置结果有差异</option></select><input id="search" placeholder="搜索编号或动作来源"></nav>
+<p id="stats"></p><div id="bars"></div></section>
+<section><h2>逐条检查</h2><p>点击表头排序，点击编号切换参考与首位置实测。通过需达到 8/16。右侧滑移、足高和动力学可行率均为原生参考片段的离线指标。</p>
+<div class="table"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div></section></main>
+<script>
+const data=CLIP_DATA,el=id=>document.getElementById(id),names={blind:'独立盲测',validation:'新增验证',train:'新增训练',C1:'C1 原训练'},passed=a=>a.filter(r=>r.votes>=8).length
+let sort='votes',direction=1
+function bar(v){const i=document.createElement('i');let e=document.createElement('em');e.style.width=(100*v)+'%';i.append(e);return i}
+for(let [k,v] of Object.entries(names)){
+ const a=data.filter(r=>r.split===k),n=passed(a),b=document.createElement('button');b.id='t'+k
+ b.innerHTML=v+'<br><strong>'+n+'</strong> / '+a.length+'　'+(100*n/a.length).toFixed(1)+'%';b.append(bar(n/a.length))
+ el('tiles').append(b);el('split').add(new Option(v,k));b.onclick=()=>{el('split').value=k;draw()}
+}
+for(let t of [...new Set(data.map(r=>r.category))].sort())el('tag').add(new Option(t))
+let fields=[['id','编号'],['split','数据集'],['category','类别'],['source','源文件'],['votes','通过 / 16'],['failure','首位置'],['speed','速度 P95 m/s'],['duration','单脚 s'],['flight','腾空 s'],['brake','降速 m/s'],['lean','倾角 °'],['slip','滑移 m/s'],['sole_cm','足高 cm'],['id_rate','动力学可行率']]
+for(let [k,t] of fields){const th=document.createElement('th');th.textContent=t+' ↕';th.onclick=()=>{direction=sort===k?-direction:1;sort=k;draw()};el('head').append(th)}
+function draw(){
+ let g=el('split').value,t=el('tag').value,s=el('ds').value,q=el('search').value.toLowerCase()
+ for(let k in names)el('t'+k).classList.toggle('on',g===k)
+ let rows=data.filter(r=>(!g||r.split===g||(g==='new'&&r.split!=='C1')||(g==='tests'&&['validation','blind'].includes(r.split)))&&(!t||r.category===t)&&(!s||s===r.dataset)&&[true,r.votes<8,r.votes>=8,r.votes>0&&r.votes<16][el('status').selectedIndex]&&(r.id+' '+r.title+' '+r.source).toLowerCase().includes(q))
+ rows.sort((a,b)=>direction*(typeof a[sort]==='number'?a[sort]-b[sort]:a[sort].localeCompare(b[sort])))
+ el('stats').textContent='当前筛选共 '+rows.length+' 条，通过 '+passed(rows)+' 条。';el('bars').replaceChildren()
+ for(let t of new Set(rows.map(r=>r.category))){const a=rows.filter(r=>r.category===t),n=passed(a),d=document.createElement('div');d.className='line';let e=document.createElement('span');e.textContent=n+' / '+a.length;d.append(t,bar(n/a.length),e);el('bars').append(d)}
+ el('body').replaceChildren()
+ for(let r of rows){let tr=el('body').insertRow();for(let [k] of fields){let td=tr.insertCell(),v=r[k]
+ if(k==='id'){const a=document.createElement('a');a.href='index.html#'+v;a.textContent=v+' ↗';td.append(a)}
+ else td.textContent=k==='split'?names[v]:k==='id_rate'?(v*100).toFixed(1)+'%':typeof v==='number'&&k!=='votes'?v.toFixed(3):v
+ if(k==='votes')td.className=v>=8?'ok':'fail'}}
+}
+for(let a of document.querySelectorAll('select,input'))a.oninput=draw
+el('split').value='tests';draw()
+</script></html>

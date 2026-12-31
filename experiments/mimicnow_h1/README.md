@@ -1,5 +1,63 @@
 # MimicNow-H1 · 爱音全身运动跟踪
 
+## 新增跳跃与冻结控制器对照 · U4.7.3～U4.7.4
+
+**2026-12-31 · [数据和实验报告](42-u473.md) · [720P 逐条对照](../../media/recordings/Anon_H1_U473/index.html)**　未训练。CMU 34 条和 100STYLE 14 条通过参考专项质检。冻结 U4.6.8 四组均常规通过新增 1/48、旧版修复集 4/22。新增组唯一常规通过的 J109 未达到离地标准。起跳前馈略微抬高足底，软限幅减少硬裁剪，均不足以改善动作通过数。保留原控制器和独立参考副本。
+
+## 跳跃参考修复与 120 Hz 实测 · U4.7.0～U4.7.2
+
+**2026-12-31 · [修复与验收报告](41-u470.md)**　未训练。22 条修复参考通过专项质检，107 个不可行支撑帧清零。冻结 U4.6.8 两版均通过 4/22，位置成功数 63 → 59/352。测得求解后关节轴力矩，隐式电机独立输出无法分离。修复版单独保留。
+
+[四列 720P 视频](../../media/recordings/Anon_H1_U470/index.html) · [验收面板](../../output/mimicnow_h1/U470/dashboard.html) · [修复版参考库](../../output/mimicnow_h1/U470/refs/) · [逐条结果](../../output/mimicnow_h1/U470/overview.csv)
+
+## 跳跃与动态平衡诊断 · U4.6.9
+
+**2026-12-31 · [诊断报告与改进顺序](40-u469.md)**　未训练。10 条高跳的参考腾空首帧质心竖直速度均值约 2.00 m/s，U4.6.8 首位置实测约 0.48 m/s。单独放宽力矩或速度上限未改善留出跳跃。优先修复腾空与支撑切换参考，再验证执行控制和数据覆盖。
+
+[诊断面板](../../output/mimicnow_h1/U469/dashboard.html) · [1,200 条动作明细](../../output/mimicnow_h1/U469/motion.csv) · [驱动与隔离实验](../../output/mimicnow_h1/U469/summary.json)
+
+## 单脚支撑、腾空与落地 · U4.6.8
+
+**2026-12-31 · [专项训练和复测](39-u468.md)**　从 U4.6.7 第 1,440 轮续训 480 轮。统一复测训练 968 → 979/1,000，留出 130 → 133/200。训练通过动作保留 967/968。留出跳跃仍为 0/10，单脚支撑 16 → 15/36，暂不替换基线。
+
+[720P 三列录像](../../media/recordings/Anon_H1_U468/index.html) · [Dashboard](../../output/mimicnow_h1/U468/dashboard.html) · [候选权重](../../output/mimicnow_h1/U468/formal/policy0480.pt) · [逐动作结果](../../output/mimicnow_h1/U468/comparison.csv)
+
+## 千条动作正式训练 · U4.6.7
+
+**2026-12-31 · [训练与泛化验收](38-u467.md)**　从 C1 续训 1,440 轮。统一复测训练集 740 → 968/1,000，留出 111 → 130/200，原有训练通过动作全部保留。跳跃与落地仍为 0/10。保留 C1，候选权重单独存放。
+
+[三列 720P 视频](../../media/recordings/Anon_H1_U467/index.html) · [验收面板](../../output/mimicnow_h1/U467/dashboard.html) · [候选权重](../../output/mimicnow_h1/U467/to1440/policy1440.pt) · [1,200 条明细](../../output/mimicnow_h1/U467/comparison.csv)
+
+## 千条动作训练配置 · U4.6.6
+
+**2026-12-30 · [性能、防遗忘与正式验收](37-u466.md)**　C1 续训 L 网络默认 24,064 并行，旧动作重置 30% 并使用冻结教师，稳态 133,607 步/秒，最低空余 10.24%。36 轮统一验收 775/1,000，原通过动作保留 322/323。C1 继续作为正式权重。
+
+[验收面板](../../output/mimicnow_h1/U466/dashboard.html) · [默认参数](../../output/mimicnow_h1/U466/defaults.json) · [复核入口](defaults466.py)
+
+## 当前动作库 · U4.6
+
+**2026-12-30 · [U4.6.0～U4.6.5 数据与零样本验收](36-u46.md)**　1,000 条训练动作和 200 条新增测试已封存。冻结 C1 在新增训练部分通过 417/673、验证 66/100、盲测 45/100。该阶段未启动新训练。
+
+[打开 1,200 条动作库](../../media/recordings/Anon_H1_U46/index.html) · [Dashboard](../../media/recordings/Anon_H1_U46/dashboard.html) · [筛选记录](../../output/mimicnow_h1/U46/screening.csv) · [盲测视频](../../media/recordings/Anon_H1_U46/blind.mp4) · [验证视频](../../media/recordings/Anon_H1_U46/validation.mp4) · [新增训练视频](../../media/recordings/Anon_H1_U46/train.mp4)
+
+## 当前正式基线 · C1
+
+**2026-12-30 · [U4.5.3 冻结决定与操作手册](35-u453.md)**　后续以 C450 第 1,920 轮为基线。A、B 已归档。C1 使用独立训练包与固定回归集，在 Isaac Sim 复测通过 423/456，7,296 条轨迹逐位置通过状态及步数与原权重一致。
+
+[权重](../../output/mimicnow_h1/C1/policy1920.pt) · [训练与验收入口](c1.py) · [验收看板](../../output/mimicnow_h1/U453/dashboard.html) · [720P 样片](../../output/mimicnow_h1/U453/C1_prior.mp4) · [归档索引](../../output/mimicnow_h1/archive/U453_AB/index.json)
+
+## 历史实验记录
+
+以下按各阶段当时的结论保留。当前基线与命令以 U4.5.3 为准。
+
+**2026-12-30 · [U4.5.2 C 组独立种子复现](34-u452.md)**　新种子 452 从零跑完 1,920 轮用时 2:13:23。训练 322/327、既有留出 56/81、前批 20/24、全新 18/24。留出未达到 58 条，保留 A、B，暂不切换基线。[456 条逐项对照](../../output/mimicnow_h1/U452/review.html) · [全新动作](../../media/recordings/Anon_H1_U452_novel.mp4) · [留出差异](../../media/recordings/Anon_H1_U452_held.mp4)
+
+**2026-12-30 · [U4.5.1 C 组长训与复现验证](33-u451.md)**　训练集选中的第 1,800 轮通过 324/327、57/81、20/24。第 1,920 轮通过 323/327、59/81、21/24，累计约 2 小时 16 分。独立复跑 480→600 轮，策略与价值网络参数逐项一致。[交互曲线与逐项表](../../output/mimicnow_h1/U451/review.html) · [末轮差异视频](../../media/recordings/Anon_H1_U451_delta.mp4) · [新动作](../../media/recordings/Anon_H1_U451_fresh.mp4) · [留出](../../media/recordings/Anon_H1_U451_held.mp4) · [训练](../../media/recordings/Anon_H1_U451_train.mp4)
+
+**2026-12-30 · [U4.5.0 三组对照与从零复现](32-u450.md)**　训练、既有留出、新来源通过数分别为 A 296/58/20、B 319/58/21、C 91/9/8，分母为 327、81、24。C 仍在学习，A、B 保留。[独立入口](standalone450.py) · [方法](32a-u450-method.md) · [新动作视频](../../media/recordings/Anon_H1_U450_fresh.mp4) · [既有留出](../../media/recordings/Anon_H1_U450_held.mp4) · [训练](../../media/recordings/Anon_H1_U450_train.mp4)
+
+**[打开爱音训练动作库](../../media/recordings/Anon_H1_Training327/index.html)**　327 条重定向参考动作，支持慢放、循环、足底接触和物理质检。无需策略。[使用与验收](training-browser.md)
+
 **2026-12-29 · [U4.4.5 动态平衡](31-u445.md)**　[冻结第 144 轮](../../output/mimicnow_h1/U445/resume/policy0144.pt)，训练 275 → 296/327，留出 53 → 58/81，舞蹈维持 1/4。[720P 训练](../../media/recordings/Anon_H1_U445_train.mp4) · [留出](../../media/recordings/Anon_H1_U445_held.mp4) · [舞蹈](../../media/recordings/Anon_H1_U445_dance.mp4) · [训练及验收方法](31a-u445-method.md)
 
 **2026-12-29 · [U4.4.4d 冻结权重泛化复测](30-u444d.md)**　U4.4.4b → c，真人留出 46 → 53/81，预留盲测 15 → 16/30，四段舞蹈均只通过 D02。[真人 720P](../../media/recordings/Anon_H1_U444d_human.mp4) · [舞蹈 720P](../../media/recordings/Anon_H1_U444d_dance.mp4) · [逐项表](../../output/mimicnow_h1/U444d/paired.csv)
@@ -52,7 +110,9 @@
 
 **阶段 D 已启动。** [D1 动作库](../../output/mimicnow_h1/stage_d_m01/library/library.json) 收录 L/T 回归 14 条及 D2 首批移动参考 8 条。冻结 F1 测试 M1–M8 通过 0/8，原 L5 对照仍通过。见 [首批报告](09-stage-d.md) 和 [720p 目标与实测对照](../../media/recordings/Anon_H1_M1_M8_compare.html)。
 
-## 运行路线
+## 原始研究路线
+
+C1 实际使用 Isaac Sim GPU PhysX 与 PPO 直接训练，未使用世界模型权重。下文保留初期研究方案供查阅。
 
 **默认使用 120 Hz 物理、30 Hz 控制，每次控制推进 4 个 PhysX 子步。** 动作参考与控制同为 30 Hz，末帧保持 2 秒（60 个控制步）。首轮按 [H1 训练参数](02-architecture.md#训练时间参数) 运行。200/50 Hz 仅作后续对照，无需先完成高频试验。
 
@@ -69,6 +129,7 @@
 
 | 文档 | 要解决的问题 |
 |---|---|
+| [35 · C1 正式基线](35-u453.md) | 当前入口、冻结数据、复测与 A/B 归档 |
 | [01 · 人体与物理基线](01-assets.md) | 现有爱音资产和训练环境能复用到哪里？ |
 | [02 · 架构与接口](02-architecture.md) | 怎样用 PhysX 采样并在世界模型里训练？ |
 | [03 · 动作库](03-motion-library.md) | 怎样生成质量可查、无数据泄漏的参考？ |
